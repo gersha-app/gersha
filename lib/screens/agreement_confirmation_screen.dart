@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../providers/auth_provider.dart';
-import '../services/user_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'main_app_screen.dart';
 
-/// Agreement confirmation screen shown after identity verification
-/// Updates Firestore with agreementAccepted = true
+/// BULLETPROOF agreement confirmation screen
+/// Uses FirebaseAuth.instance.currentUser directly - NO provider dependencies
+/// Direct Firestore access: users/{uid} - NO where queries
 class AgreementConfirmationScreen extends StatefulWidget {
   const AgreementConfirmationScreen({super.key});
 
@@ -17,13 +17,15 @@ class _AgreementConfirmationScreenState extends State<AgreementConfirmationScree
   bool _hasAgreed = false;
   bool _isLoading = false;
 
-  /// Handle agreement confirmation and update Firestore
-  /// Sets agreementAccepted = true in user document
+  /// BULLETPROOF: Handle agreement confirmation with immediate navigation
+  /// Uses FirebaseAuth.instance.currentUser directly - NO provider dependencies
+  /// Direct Firestore access: users/{uid} - NO where queries
+  /// IMMEDIATE NAVIGATION after successful confirmation
   Future<void> _handleConfirm() async {
     if (!_hasAgreed) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please accept the agreement to continue'),
+          content: Text('Please accept agreement to continue'),
           backgroundColor: Colors.red,
         ),
       );
@@ -35,27 +37,35 @@ class _AgreementConfirmationScreenState extends State<AgreementConfirmationScree
     });
 
     try {
-      final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final user = authProvider.currentUser;
-
-      if (user != null) {
-        // Update agreementAccepted in Firestore
-        await UserService.updateAgreementAccepted(user.uid, true);
-
-        // Refresh user data
-        await authProvider.refreshUser();
-
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-          });
-          // Navigation happens automatically via authStateChanges in AuthWrapperScreen
-          // The wrapper will detect agreementAccepted = true and show MainAppScreen
-        }
-      } else {
-        throw Exception('User not found');
+      debugPrint('[INFO] [AgreementConfirmation] BULLETPROOF agreement confirmation starting');
+      
+      // BULLETPROOF: Get current user directly from Firebase Auth
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) {
+        debugPrint('[ERROR] [AgreementConfirmation] No authenticated user found');
+        throw Exception("No authenticated user");
       }
-    } catch (e) {
+      
+      debugPrint('[INFO] [AgreementConfirmation] Authenticated user: ${user.uid}, email: ${user.email}');
+      final uid = user.uid;
+
+      // BULLETPROOF: Direct Firestore access: users/{uid} - NO where queries
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .update({
+            'agreementAccepted': true,
+          });
+
+      debugPrint('[OK] [AgreementConfirmation] Agreement confirmed successfully');
+
+      // CRITICAL: Immediately refresh and navigate
+      await _confirmAgreementAndNavigate(uid);
+
+    } catch (e, stackTrace) {
+      debugPrint('[ERROR] [AgreementConfirmation] Agreement confirmation failed: $e');
+      debugPrint('Stack trace: $stackTrace');
+      
       if (mounted) {
         setState(() {
           _isLoading = false;
@@ -63,6 +73,69 @@ class _AgreementConfirmationScreenState extends State<AgreementConfirmationScree
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to confirm agreement: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  /// BULLETPROOF: Confirm agreement and navigate immediately
+  /// Ensures navigation happens without app restart
+  Future<void> _confirmAgreementAndNavigate(String uid) async {
+    try {
+      debugPrint('[INFO] [AgreementConfirmation] REFRESHING user document for navigation');
+      
+      // Immediately fetch updated document
+      final updatedDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+
+      if (!updatedDoc.exists) {
+        debugPrint('[ERROR] [AgreementConfirmation] Updated document not found');
+        throw Exception('Updated document not found');
+      }
+
+      final userData = updatedDoc.data()!;
+      debugPrint('[INFO] [AgreementConfirmation] USER DOC DATA: $userData');
+      
+      final agreementAccepted = userData['agreementAccepted'] as bool?;
+      debugPrint('[INFO] [AgreementConfirmation] AGREEMENT ACCEPTED: $agreementAccepted');
+
+      if (agreementAccepted == true && mounted) {
+        debugPrint('[INFO] [AgreementConfirmation] NAVIGATING TO MAIN APP SCREEN');
+        
+        // IMMEDIATE NAVIGATION - no reliance on AuthWrapper
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const MainAppScreen()),
+        );
+      } else {
+        debugPrint('[ERROR] [AgreementConfirmation] Agreement not updated: $agreementAccepted');
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Agreement update failed. Please try again.'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      }
+    } catch (e, stackTrace) {
+      debugPrint('[ERROR] [AgreementConfirmation] Navigation failed: $e');
+      debugPrint('Stack trace: $stackTrace');
+      
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Navigation failed: $e'),
             backgroundColor: Colors.red,
           ),
         );

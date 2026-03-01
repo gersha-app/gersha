@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../providers/auth_provider.dart';
-import 'main_app_screen.dart';
-import 'admin/admin_dashboard_screen.dart';
-import 'identity_verification_screen.dart';
+import '../services/auth_service.dart';
 import '../models/user_model.dart';
 
-/// Login screen with Email/Password and Phone Number authentication
+/// BULLETPROOF login screen with Email/Password and Phone Number authentication
+/// Uses AuthService directly - NO provider dependencies
 /// Supports both sign in and sign up flows
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -47,8 +44,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     super.dispose();
   }
 
-  /// Handle email/password sign in
-  /// Only calls Firebase Auth - navigation happens automatically via authStateChanges
+  /// BULLETPROOF: Handle email/password sign in
+  /// Uses AuthService directly - NO provider dependencies
+  /// Navigation happens automatically via authStateChanges
   Future<void> _handleEmailSignIn() async {
     if (_formKey.currentState!.validate()) {
       setState(() {
@@ -56,8 +54,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       });
 
       try {
-        final authProvider = Provider.of<AuthProvider>(context, listen: false);
-        final success = await authProvider.signInWithEmailAndPassword(
+        debugPrint('[INFO] [LoginScreen] BULLETPROOF email sign in starting');
+        
+        final user = await AuthService.signInWithEmailAndPassword(
           _emailController.text.trim(),
           _passwordController.text,
         );
@@ -67,17 +66,23 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             _isLoading = false;
           });
 
-          if (!success) {
+          if (user != null) {
+            debugPrint('[OK] [LoginScreen] Sign in successful: ${user.email}');
+            // Navigation happens automatically via authStateChanges in AuthWrapperScreen
+          } else {
+            debugPrint('[ERROR] [LoginScreen] Sign in failed: user is null');
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(authProvider.errorMessage ?? 'Sign in failed'),
+              const SnackBar(
+                content: Text('Sign in failed. Please check your credentials.'),
                 backgroundColor: Colors.red,
               ),
             );
           }
-          // If success, AuthWrapperScreen will automatically navigate via authStateChanges
         }
-      } catch (e) {
+      } catch (e, stackTrace) {
+        debugPrint('[ERROR] [LoginScreen] Sign in error: $e');
+        debugPrint('Stack trace: $stackTrace');
+        
         if (mounted) {
           setState(() {
             _isLoading = false;
@@ -93,8 +98,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     }
   }
 
-  /// Handle email/password sign up
-  /// Only calls Firebase Auth - navigation happens automatically via authStateChanges
+  /// BULLETPROOF: Handle email/password sign up
+  /// Uses AuthService directly - NO provider dependencies
+  /// Navigation happens automatically via authStateChanges
   Future<void> _handleEmailSignUp() async {
     if (_formKey.currentState!.validate()) {
       setState(() {
@@ -102,8 +108,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       });
 
       try {
-        final authProvider = Provider.of<AuthProvider>(context, listen: false);
-        final success = await authProvider.signUpWithEmailAndPassword(
+        debugPrint('[INFO] [LoginScreen] BULLETPROOF email sign up starting');
+        
+        final user = await AuthService.signUpWithEmailAndPassword(
           email: _emailController.text.trim(),
           password: _passwordController.text,
           name: _nameController.text.trim().isEmpty ? null : _nameController.text.trim(),
@@ -114,17 +121,23 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             _isLoading = false;
           });
 
-          if (!success) {
+          if (user != null) {
+            debugPrint('[OK] [LoginScreen] Sign up successful: ${user.email}');
+            // Navigation happens automatically via authStateChanges in AuthWrapperScreen
+          } else {
+            debugPrint('[ERROR] [LoginScreen] Sign up failed: user is null');
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(authProvider.errorMessage ?? 'Sign up failed'),
+              const SnackBar(
+                content: Text('Sign up failed. Please try again.'),
                 backgroundColor: Colors.red,
               ),
             );
           }
-          // If success, AuthWrapperScreen will automatically navigate via authStateChanges
         }
-      } catch (e) {
+      } catch (e, stackTrace) {
+        debugPrint('[ERROR] [LoginScreen] Sign up error: $e');
+        debugPrint('Stack trace: $stackTrace');
+        
         if (mounted) {
           setState(() {
             _isLoading = false;
@@ -140,14 +153,14 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     }
   }
 
-  /// Handle phone authentication - Step 1: Send verification code
+  /// BULLETPROOF: Handle phone authentication - Step 1: Send verification code
+  /// Uses AuthService directly - NO provider dependencies
   Future<void> _handlePhoneAuth() async {
     if (_formKey.currentState!.validate()) {
       setState(() {
         _isLoading = true;
       });
 
-      final authProvider = Provider.of<AuthProvider>(context, listen: false);
       final phoneNumber = _phoneController.text.trim();
       
       // Ensure phone number starts with + for international format
@@ -155,7 +168,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           ? phoneNumber 
           : '+91$phoneNumber'; // Default to India (+91)
 
-      await authProvider.verifyPhoneNumber(
+      debugPrint('[INFO] [LoginScreen] BULLETPROOF phone auth starting for: $formattedPhone');
+
+      await AuthService.verifyPhoneNumber(
         phoneNumber: formattedPhone,
         onCodeSent: (verificationId) {
           if (mounted) {
@@ -188,8 +203,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     }
   }
 
-  /// Handle phone authentication - Step 2: Verify SMS code
-  /// Only calls Firebase Auth - navigation happens automatically via authStateChanges
+  /// BULLETPROOF: Handle phone authentication - Step 2: Verify SMS code
+  /// Uses AuthService directly - NO provider dependencies
+  /// Navigation happens automatically via authStateChanges
   Future<void> _handlePhoneVerify() async {
     if (_smsCodeController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -206,8 +222,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     });
 
     try {
-      final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final success = await authProvider.signInWithPhoneNumber(
+      debugPrint('[INFO] [LoginScreen] BULLETPROOF phone verification starting');
+      
+      final user = await AuthService.signInWithPhoneNumber(
         verificationId: _verificationId!,
         smsCode: _smsCodeController.text.trim(),
         phoneNumber: _phoneController.text.trim(),
@@ -218,24 +235,30 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           _isLoading = false;
         });
 
-        if (!success) {
+        if (user != null) {
+          debugPrint('[OK] [LoginScreen] Phone verification successful: ${user.email}');
+          // Navigation happens automatically via authStateChanges in AuthWrapperScreen
+        } else {
+          debugPrint('[ERROR] [LoginScreen] Phone verification failed: user is null');
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(authProvider.errorMessage ?? 'Verification failed'),
+            const SnackBar(
+              content: Text('Phone verification failed. Please try again.'),
               backgroundColor: Colors.red,
             ),
           );
         }
-        // If success, AuthWrapperScreen will automatically navigate via authStateChanges
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
+      debugPrint('[ERROR] [LoginScreen] Phone verification error: $e');
+      debugPrint('Stack trace: $stackTrace');
+      
       if (mounted) {
         setState(() {
           _isLoading = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Verification failed: $e'),
+            content: Text('Phone verification failed: $e'),
             backgroundColor: Colors.red,
           ),
         );

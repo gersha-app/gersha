@@ -2,9 +2,8 @@
 ///
 /// Firestore-backed fields relevant for routing/onboarding:
 /// - role: "admin" | "user"            (defaults to "user")
-/// - verificationStatus: "pending" | "verified" | "rejected" (defaults to "pending")
+/// - verificationStatus: "not_submitted" | "pending" | "approved" | "rejected" (defaults to "not_submitted")
 /// - agreementAccepted: true | false   (defaults to false)
-/// - kycRequired: true | false         (defaults to true)
 class UserModel {
   final String uid; // Firebase Auth UID
   final String? name;
@@ -16,10 +15,6 @@ class UserModel {
   final String? verificationDocumentType; // 'aadhaar', 'driving_license', 'passport'
   final String? verificationDocumentNumber; // Masked (last few digits only)
   final bool agreementAccepted; // Digital agreement acceptance
-  /// Whether this user is required to complete KYC before using the app.
-  ///
-  /// Defaults to true when the field is missing (older users).
-  final bool kycRequired;
   final DateTime createdAt;
 
   UserModel({
@@ -29,11 +24,10 @@ class UserModel {
     this.phone,
     this.role = UserRole.user,
     this.address = '',
-    this.verificationStatus = VerificationStatus.pending,
+    this.verificationStatus = VerificationStatus.not_submitted,
     this.verificationDocumentType,
     this.verificationDocumentNumber,
     this.agreementAccepted = false,
-    this.kycRequired = true,
     required this.createdAt,
   });
 
@@ -50,7 +44,6 @@ class UserModel {
       'verificationDocumentType': verificationDocumentType,
       'verificationDocumentNumber': verificationDocumentNumber,
       'agreementAccepted': agreementAccepted,
-      'kycRequired': kycRequired,
       'createdAt': createdAt.toIso8601String(),
     };
   }
@@ -68,14 +61,12 @@ class UserModel {
       ),
       address: json['address'] as String? ?? '',
       verificationStatus: VerificationStatus.values.firstWhere(
-        (e) => e.toString().split('.').last == (json['verificationStatus'] as String? ?? 'pending'),
-        orElse: () => VerificationStatus.pending,
+        (e) => e.toString().split('.').last == (json['verificationStatus'] as String? ?? 'not_submitted'),
+        orElse: () => VerificationStatus.not_submitted,
       ),
       verificationDocumentType: json['verificationDocumentType'] as String?,
       verificationDocumentNumber: json['verificationDocumentNumber'] as String?,
       agreementAccepted: json['agreementAccepted'] as bool? ?? false,
-      // Default to true when the field is absent (older user documents)
-      kycRequired: json['kycRequired'] as bool? ?? true,
       createdAt: json['createdAt'] != null
           ? (DateTime.tryParse(json['createdAt'] as String) ?? DateTime.now())
           : DateTime.now(),
@@ -94,7 +85,6 @@ class UserModel {
     String? verificationDocumentType,
     String? verificationDocumentNumber,
     bool? agreementAccepted,
-    bool? kycRequired,
     DateTime? createdAt,
   }) {
     return UserModel(
@@ -108,14 +98,13 @@ class UserModel {
       verificationDocumentType: verificationDocumentType ?? this.verificationDocumentType,
       verificationDocumentNumber: verificationDocumentNumber ?? this.verificationDocumentNumber,
       agreementAccepted: agreementAccepted ?? this.agreementAccepted,
-      kycRequired: kycRequired ?? this.kycRequired,
       createdAt: createdAt ?? this.createdAt,
     );
   }
 
   /// Check if user is verified (verification completed and agreement accepted)
   bool get isVerified => 
-      verificationStatus == VerificationStatus.verified && agreementAccepted;
+      verificationStatus == VerificationStatus.approved && agreementAccepted;
 }
 
 /// User roles enum
@@ -126,7 +115,8 @@ enum UserRole {
 
 /// Verification status enum
 enum VerificationStatus {
-  pending, // Not yet verified
-  verified, // Verification completed
+  not_submitted, // User has not submitted KYC details
+  pending, // Submitted, pending admin approval
+  approved, // Verification completed and approved
   rejected, // Verification rejected
 }

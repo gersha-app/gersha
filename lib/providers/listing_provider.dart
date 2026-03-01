@@ -98,6 +98,15 @@ class ListingProvider with ChangeNotifier {
     }
   }
 
+  /// Clear all local state
+  void clearState() {
+    _listings = [];
+    _myListings = [];
+    _isLoading = false;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
   /// Clear error message
   void clearError() {
     _errorMessage = null;

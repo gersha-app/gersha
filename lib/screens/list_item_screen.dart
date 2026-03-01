@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import '../models/listing_model.dart';
-import '../providers/auth_provider.dart';
 import '../providers/listing_provider.dart';
 
 /// Screen for listing a new item (donation or rental)
+/// BULLETPROOF: Uses FirebaseAuth.instance.currentUser directly
 class ListItemScreen extends StatefulWidget {
   final ListingType type;
 
@@ -64,10 +65,11 @@ class _ListItemScreenState extends State<ListItemScreen> {
       });
 
       try {
-        final authProvider = Provider.of<AuthProvider>(context, listen: false);
-        final user = authProvider.currentUser;
+        // BULLETPROOF: Get current user directly from Firebase Auth
+        final user = FirebaseAuth.instance.currentUser;
         
         if (user == null) {
+          debugPrint('[ERROR] [ListItemScreen] No authenticated user found');
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(

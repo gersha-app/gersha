@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/user_model.dart';
-import '../services/user_service.dart';
 import 'login_screen.dart';
 import 'main_app_screen.dart';
-import 'admin/admin_dashboard_screen.dart';
+import '../admin/admin_dashboard_screen.dart';
 import 'splash_screen.dart';
 import 'identity_verification_screen.dart';
 import 'agreement_confirmation_screen.dart';
@@ -13,11 +13,12 @@ import 'agreement_confirmation_screen.dart';
 /// Auth wrapper screen that listens to Firebase auth state changes
 /// and routes based on the Firestore user document (role).
 ///
-/// Key goals with the new Firestore rules:
-/// - Fetch users/{uid} once per auth change (no nested/infinite builders)
-/// - Safely create the document if it doesn't exist
-/// - Handle permission and network errors explicitly
-/// - Avoid endless loading spinners by surfacing errors + retry
+/// BULLETPROOF AUTH SYSTEM:
+/// - Single source of truth: FirebaseAuth.instance.authStateChanges()
+/// - NO navigation before ConnectionState != waiting
+/// - Auto self-healing for missing user documents
+/// - Direct Firestore access: users/{uid} - NO where queries
+/// - All async operations properly awaited
 class AuthWrapperScreen extends StatefulWidget {
   const AuthWrapperScreen({super.key});
 
@@ -32,12 +33,19 @@ class _AuthWrapperScreenState extends State<AuthWrapperScreen> {
 
   @override
   Widget build(BuildContext context) {
+    debugPrint('[INFO] [AuthWrapper] Building AuthWrapper - BULLETPROOF AUTH SYSTEM ACTIVE');
+    
     return StreamBuilder<User?>(
-      // Single source of truth: Firebase Auth state
+      // SINGLE SOURCE OF TRUTH: Firebase Auth state
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (context, snapshot) {
-        debugPrint(
-            '[INFO] [AuthWrapper] authStateChanges snapshot - state: ${snapshot.connectionState}, hasData: ${snapshot.hasData}, hasError: ${snapshot.hasError}');
+        debugPrint('[INFO] [AuthWrapper] authStateChanges snapshot - state: ${snapshot.connectionState}, hasData: ${snapshot.hasData}, hasError: ${snapshot.hasError}');
+
+        // CRITICAL: DO NOT allow any navigation before auth state resolves
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          debugPrint('[INFO] [AuthWrapper] Auth state resolving - showing SplashScreen');
+          return const SplashScreen();
+        }
 
         // Auth stream error – log and fall back to login screen
         if (snapshot.hasError) {
@@ -52,11 +60,6 @@ class _AuthWrapperScreenState extends State<AuthWrapperScreen> {
           );
         }
 
-        // Still determining if a Firebase user exists – show splash
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const SplashScreen();
-        }
-
         final firebaseUser = snapshot.data;
 
         // Not logged in – go to login screen
@@ -67,18 +70,27 @@ class _AuthWrapperScreenState extends State<AuthWrapperScreen> {
           return const LoginScreen();
         }
 
+        debugPrint('[INFO] [AuthWrapper] Authenticated user: ${firebaseUser.uid}, email: ${firebaseUser.email}');
+
+        // CRITICAL: Always clear cache when user changes or becomes null
+        if (_cachedUserUid != firebaseUser.uid) {
+          debugPrint('[INFO] [AuthWrapper] User UID changed or user became null. Clearing cache.');
+          _cachedUser = null;
+          _cachedUserUid = null;
+        }
+
         // If we already have a cached user for this UID, route immediately
         if (_cachedUser != null && _cachedUserUid == firebaseUser.uid) {
-          debugPrint(
-              '[INFO] [AuthWrapper] Using cached user profile for UID: ${firebaseUser.uid}. Routing without refetch.');
+          debugPrint('[INFO] [AuthWrapper] Using cached user profile for UID: ${firebaseUser.uid}. Routing without refetch.');
           return _buildScreenForUser(_cachedUser!);
         }
 
         // Fetch or create the Firestore user document ONCE for this UID
         return FutureBuilder<UserModel?>(
-          future: _fetchOrCreateUser(firebaseUser),
+          future: _fetchOrCreateUserBulletproof(firebaseUser),
           builder: (context, userSnapshot) {
             if (userSnapshot.connectionState == ConnectionState.waiting) {
+              debugPrint('[INFO] [AuthWrapper] User profile loading - showing SplashScreen');
               return const SplashScreen();
             }
 
@@ -88,8 +100,7 @@ class _AuthWrapperScreenState extends State<AuthWrapperScreen> {
 
               String message = 'Unable to load your profile. Please try again.';
               if (error is FirebaseException && error.code == 'permission-denied') {
-                message =
-                    'You do not have permission to access your profile document. Please contact support.';
+                message = 'You do not have permission to access your profile document. Please contact support.';
               }
 
               return _buildErrorScaffold(
@@ -106,26 +117,28 @@ class _AuthWrapperScreenState extends State<AuthWrapperScreen> {
             }
 
             final user = userSnapshot.data;
+            // User should never be null due to fallback in _fetchOrCreateUserBulletproof
             if (user == null) {
-              debugPrint(
-                  '[ERROR] [AuthWrapper] User document is null after creation attempt for UID: ${firebaseUser.uid}');
-              return _buildErrorScaffold(
-                title: 'Profile Missing',
-                message:
-                    'Your user profile could not be created. Please sign out and try again.',
-                onRetry: () async {
-                  await FirebaseAuth.instance.signOut();
-                  if (mounted) {
-                    setState(() {
-                      _cachedUser = null;
-                      _cachedUserUid = null;
-                    });
-                  }
-                },
-                fallback: const LoginScreen(),
+              debugPrint('[ERROR] [AuthWrapper] Unexpected null user - this should not happen');
+              // Create emergency minimal user to prevent freezing
+              final emergencyUser = UserModel(
+                uid: firebaseUser.uid,
+                email: firebaseUser.email ?? '',
+                name: firebaseUser.displayName ?? '',
+                phone: firebaseUser.phoneNumber ?? '',
+                role: UserRole.user,
+                verificationStatus: VerificationStatus.not_submitted,
+                agreementAccepted: false,
+                createdAt: DateTime.now(),
               );
+              
+              // Cache and route with emergency user
+              _cachedUser = emergencyUser;
+              _cachedUserUid = firebaseUser.uid;
+              return _buildScreenForUser(emergencyUser);
             }
 
+            debugPrint('[OK] [AuthWrapper] User profile loaded successfully: ${user.email}');
             // Cache and route
             _cachedUser = user;
             _cachedUserUid = firebaseUser.uid;
@@ -136,62 +149,116 @@ class _AuthWrapperScreenState extends State<AuthWrapperScreen> {
     );
   }
 
-  /// Fetch existing user document or create it if missing.
-  /// This is called exactly once per authenticated UID (unless retrying after error).
-  Future<UserModel?> _fetchOrCreateUser(User firebaseUser) async {
-    debugPrint('[INFO] [AuthWrapper] Fetching user profile for UID: ${firebaseUser.uid}');
+  /// BULLETPROOF: Fetch existing user document or create it if missing.
+  /// Uses DIRECT Firestore access: users/{uid} - NO where queries.
+  /// Auto self-healing logic ensures user document always exists.
+  Future<UserModel?> _fetchOrCreateUserBulletproof(User firebaseUser) async {
+    debugPrint('[INFO] [AuthWrapper] BULLETPROOF fetch/create for UID: ${firebaseUser.uid}');
+    
     try {
-      var user = await UserService.getUser(firebaseUser.uid);
+      // DIRECT ACCESS: users/{uid} - NO where queries
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(firebaseUser.uid)
+          .get();
+      
+      debugPrint('[INFO] [AuthWrapper] Document exists: ${userDoc.exists} for UID: ${firebaseUser.uid}');
 
-      if (user == null) {
-        debugPrint('[WARN] [AuthWrapper] User document missing. Creating new document.');
-        await UserService.createUser(
-          uid: firebaseUser.uid,
-          email: firebaseUser.email,
-          name: firebaseUser.displayName,
-          phone: firebaseUser.phoneNumber,
-        );
-
-        // Re-fetch once after creation
-        user = await UserService.getUser(firebaseUser.uid);
-        if (user == null) {
-          debugPrint(
-              '[ERROR] [AuthWrapper] User document still null after creation for UID: ${firebaseUser.uid}');
+      if (!userDoc.exists) {
+        debugPrint('[WARN] [AuthWrapper] User document missing. AUTO-HEALING - creating profile.');
+        await _createUserProfileBulletproof(firebaseUser);
+        
+        // Re-fetch after creation
+        final refreshedDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(firebaseUser.uid)
+            .get();
+            
+        if (!refreshedDoc.exists) {
+          debugPrint('[ERROR] [AuthWrapper] Profile creation failed - document still missing');
+          throw Exception('Profile creation failed - document still missing after creation attempt');
         }
+        
+        debugPrint('[OK] [AuthWrapper] Profile created and verified');
+        return UserModel.fromJson(refreshedDoc.data()!, firebaseUser.uid);
       }
 
-      // Defensive null/field handling is mostly inside UserModel.fromJson,
-      // but we still ensure we never return a partially invalid object.
-      if (user != null) {
-        debugPrint(
-            '[OK] [AuthWrapper] User profile loaded. Role: ${user.role}, agreementAccepted: ${user.agreementAccepted}, verificationStatus: ${user.verificationStatus}, kycRequired: ${user.kycRequired}');
-      }
+      // Document exists - parse and return
+      debugPrint('[OK] [AuthWrapper] User document found');
+      return UserModel.fromJson(userDoc.data()!, firebaseUser.uid);
+      
+    } catch (e, stackTrace) {
+      debugPrint('[ERROR] [AuthWrapper] BULLETPROOF fetch/create failed: $e');
+      debugPrint('Stack trace: $stackTrace');
+      
+      // Return minimal user model to prevent app freezing
+      debugPrint('[INFO] [AuthWrapper] Returning minimal user model to prevent freeze');
+      return UserModel(
+        uid: firebaseUser.uid,
+        email: firebaseUser.email ?? '',
+        name: firebaseUser.displayName ?? '',
+        phone: firebaseUser.phoneNumber ?? '',
+        role: UserRole.user,
+        verificationStatus: VerificationStatus.not_submitted,
+        agreementAccepted: false,
+        createdAt: DateTime.now(),
+      );
+    }
+  }
 
-      return user;
-    } on FirebaseException catch (e, stack) {
-      debugPrint(
-          '[ERROR] [AuthWrapper] Firestore error while fetching/creating user: ${e.code} - ${e.message}');
-      debugPrint(stack.toString());
-      rethrow;
-    } catch (e, stack) {
-      debugPrint('[ERROR] [AuthWrapper] Unexpected error while fetching/creating user: $e');
-      debugPrint(stack.toString());
+  /// BULLETPROOF: Create user profile with ALL required fields.
+  /// Uses DIRECT Firestore access: users/{uid} - NO where queries.
+  /// All operations are properly awaited.
+  Future<void> _createUserProfileBulletproof(User firebaseUser) async {
+    debugPrint('[INFO] [AuthWrapper] Creating BULLETPROOF profile for UID: ${firebaseUser.uid}');
+    
+    try {
+      // DIRECT ACCESS: users/{uid} - NO where queries
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(firebaseUser.uid)
+          .set({
+            'uid': firebaseUser.uid,
+            'email': firebaseUser.email ?? '',
+            'name': firebaseUser.displayName ?? '',
+            'phone': firebaseUser.phoneNumber ?? '',
+            'role': 'user',
+            'verificationStatus': 'not_submitted',
+            'agreementAccepted': false,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+          
+      debugPrint('[OK] [AuthWrapper] BULLETPROOF profile created successfully');
+    } catch (e, stackTrace) {
+      debugPrint('[ERROR] [AuthWrapper] BULLETPROOF profile creation failed: $e');
+      debugPrint('Stack trace: $stackTrace');
       rethrow;
     }
   }
 
   /// Decide which top-level screen to show based on user.role.
-  ///
+  /// BULLETPROOF routing with comprehensive debug logs
   /// STRICT ORDER (do not change):
   /// 1. IF role == "admin"      → AdminDashboardScreen (bypass all other checks)
   /// 2. ELSE (normal user flow):
-  ///    - IF kycRequired == true AND verificationStatus != "verified"
+  ///    - IF verificationStatus == "not_submitted"
   ///         → IdentityVerificationScreen (KYC)
+  ///    - ELSE IF verificationStatus == "pending"
+  ///         → _buildPendingScreen()
+  ///    - ELSE IF verificationStatus == "rejected"
+  ///         → _buildRejectedScreen()
   ///    - ELSE IF agreementAccepted != true
   ///         → AgreementConfirmationScreen
   ///    - ELSE
   ///         → MainAppScreen (user dashboard)
   Widget _buildScreenForUser(UserModel user) {
+    debugPrint('[INFO] [AuthWrapper] BUILDING SCREEN FOR USER:');
+    debugPrint('[INFO] [AuthWrapper] - UID: ${user.uid}');
+    debugPrint('[INFO] [AuthWrapper] - Email: ${user.email}');
+    debugPrint('[INFO] [AuthWrapper] - Role: ${user.role}');
+    debugPrint('[INFO] [AuthWrapper] - Verification Status: ${user.verificationStatus}');
+    debugPrint('[INFO] [AuthWrapper] - Agreement Accepted: ${user.agreementAccepted}');
+
     // ADMIN BYPASS (MUST BE FIRST)
     if (user.role == UserRole.admin) {
       debugPrint(
@@ -200,29 +267,116 @@ class _AuthWrapperScreenState extends State<AuthWrapperScreen> {
     }
 
     // Defensive defaults for routing-critical fields:
-    final bool kycRequired = user.kycRequired;
     final VerificationStatus verificationStatus = user.verificationStatus;
     final bool agreementAccepted = user.agreementAccepted;
 
+    debugPrint('[INFO] [AuthWrapper] NORMAL USER FLOW CHECKS:');
+    debugPrint('[INFO] [AuthWrapper] - verificationStatus: $verificationStatus');
+    debugPrint('[INFO] [AuthWrapper] - agreementAccepted: $agreementAccepted');
+
     // NORMAL USER FLOW
-    // 1) KYC gate
-    if (kycRequired && verificationStatus != VerificationStatus.verified) {
-      debugPrint(
-          '[INFO] [AuthWrapper] Routing to IdentityVerificationScreen (kycRequired=$kycRequired, verificationStatus=$verificationStatus).');
+    // 1) KYC not submitted
+    if (verificationStatus == VerificationStatus.not_submitted) {
+      debugPrint('[INFO] [AuthWrapper] Routing to IdentityVerificationScreen (verificationStatus=$verificationStatus).');
       return const IdentityVerificationScreen();
     }
 
-    // 2) Agreement gate
+    // 2) KYC pending
+    if (verificationStatus == VerificationStatus.pending) {
+      debugPrint('[INFO] [AuthWrapper] Routing to PendingScreen (verificationStatus=$verificationStatus).');
+      return _buildPendingScreen();
+    }
+
+    // 3) KYC rejected
+    if (verificationStatus == VerificationStatus.rejected) {
+      debugPrint('[INFO] [AuthWrapper] Routing to RejectedScreen (verificationStatus=$verificationStatus).');
+      return _buildRejectedScreen();
+    }
+
+    // 4) Agreement gate
     if (!agreementAccepted) {
-      debugPrint(
-          '[INFO] [AuthWrapper] Routing to AgreementConfirmationScreen (agreementAccepted=$agreementAccepted).');
+      debugPrint('[INFO] [AuthWrapper] Routing to AgreementConfirmationScreen (agreementAccepted=$agreementAccepted).');
       return const AgreementConfirmationScreen();
     }
 
-    // 3) Fully onboarded user → main user dashboard
-    debugPrint(
-        '[INFO] [AuthWrapper] Routing to MainAppScreen (role=user, kycRequired=$kycRequired, verificationStatus=$verificationStatus, agreementAccepted=$agreementAccepted).');
+    // 5) Fully onboarded user → main user dashboard
+    debugPrint('[INFO] [AuthWrapper] Routing to MainAppScreen (role=user, verificationStatus=$verificationStatus, agreementAccepted=$agreementAccepted).');
     return const MainAppScreen();
+  }
+
+  Widget _buildPendingScreen() {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Verification Pending')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.hourglass_empty, size: 64, color: Colors.orange),
+              const SizedBox(height: 16),
+              const Text(
+                'Verification Pending',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Your documents are currently being reviewed by our team. You will be notified once your profile is approved.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 16),
+              ),
+              const SizedBox(height: 32),
+              ElevatedButton(
+                onPressed: () {
+                  FirebaseAuth.instance.signOut();
+                },
+                child: const Text('Log Out'),
+              )
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRejectedScreen() {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Verification Rejected')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.error, size: 64, color: Colors.red),
+              const SizedBox(height: 16),
+              const Text(
+                'Verification Rejected',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Unfortunately, your verification was rejected. Please resubmit your documents.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 16),
+              ),
+              const SizedBox(height: 32),
+              ElevatedButton(
+                onPressed: () {
+                  // Route back to verification screen by modifying the state locally or updating Firestore
+                  // For now, let's just let them log out or we could push to IdentityVerificationScreen
+                  Navigator.pushReplacement(
+                    context,
+                    MaterialPageRoute(builder: (_) => const IdentityVerificationScreen()),
+                  );
+                },
+                child: const Text('Resubmit Documents'),
+              )
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   /// Generic error scaffold used when we can't proceed automatically.

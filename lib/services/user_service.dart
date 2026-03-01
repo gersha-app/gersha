@@ -31,15 +31,11 @@ class UserService {
         'phone': phone,
         'role': role.toString().split('.').last,
         'address': '', // Initially empty
-        'verificationStatus': VerificationStatus.pending.toString().split('.').last,
+        'verificationStatus': VerificationStatus.not_submitted.toString().split('.').last,
         'verificationDocumentType': null,
         'verificationDocumentNumber': null,
         'agreementAccepted': false,
-        // Default onboarding flags for new users (non-admins)
-        // Admins are created manually in Firebase Console and are not blocked
-        // by these flags because the routing layer bypasses them for role == 'admin'.
-        'kycRequired': true,
-        'createdAt': DateTime.now().toIso8601String(),
+        'createdAt': FieldValue.serverTimestamp(),
       };
 
       debugPrint('[INFO] [UserService] User data: $userData');

@@ -7,6 +7,9 @@ import 'providers/auth_provider.dart';
 import 'providers/listing_provider.dart';
 import 'screens/auth_wrapper_screen.dart';
 
+/// BULLETPROOF: Main app with centralized auth system
+/// AuthWrapperScreen handles all auth state - no provider dependencies for auth
+
 void main() async {
   // Ensure Flutter bindings are initialized
   WidgetsFlutterBinding.ensureInitialized();
@@ -32,7 +35,8 @@ void main() async {
   runApp(const GershaApp());
 }
 
-/// Main app widget with Provider setup
+/// BULLETPROOF: Main app widget with proper Provider setup
+/// AuthProvider registered ABOVE AuthWrapperScreen
 class GershaApp extends StatelessWidget {
   const GershaApp({super.key});
 
@@ -40,9 +44,9 @@ class GershaApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        // Auth provider for authentication state
+        // CRITICAL: AuthProvider must be registered ABOVE AuthWrapperScreen
         ChangeNotifierProvider(create: (_) => AuthProvider()),
-        // Listing provider for listings state
+        // Listing provider for listings state (non-auth related)
         ChangeNotifierProvider(create: (_) => ListingProvider()),
       ],
       child: MaterialApp(
@@ -86,7 +90,7 @@ class GershaApp extends StatelessWidget {
           ),
         ),
         themeMode: ThemeMode.system, // Follow system theme
-        home: const AuthWrapperScreen(),
+        home: const AuthWrapperScreen(), // AuthWrapperScreen can now access AuthProvider
       ),
     );
   }

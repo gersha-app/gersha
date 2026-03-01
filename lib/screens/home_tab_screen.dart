@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
-import '../providers/auth_provider.dart';
 import '../services/transaction_service.dart';
 import '../services/listing_service.dart';
 import '../models/transaction_model.dart';
 import '../models/listing_model.dart';
 
 /// Home tab screen showing donation and rental history
+/// BULLETPROOF: Uses FirebaseAuth.instance.currentUser directly
 /// Displays items donated, items rented out, items received, and items rented
 /// Shows duration and rental amount for transactions
 class HomeTabScreen extends StatefulWidget {
@@ -52,12 +52,15 @@ class _HomeTabScreenState extends State<HomeTabScreen>
 
   @override
   Widget build(BuildContext context) {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final user = authProvider.currentUser;
+    // BULLETPROOF: Get current user directly from Firebase Auth
+    final user = FirebaseAuth.instance.currentUser;
 
     if (user == null) {
+      debugPrint('[ERROR] [HomeTabScreen] No authenticated user found');
       return const Center(child: Text('User not found'));
     }
+
+    debugPrint('[INFO] [HomeTabScreen] Building for user: ${user.uid}, email: ${user.email}');
 
     // Use nested StreamBuilders to combine both streams
     return StreamBuilder<List<TransactionModel>>(
@@ -136,7 +139,7 @@ class _HomeTabScreenState extends State<HomeTabScreen>
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            user.name ?? user.email ?? user.phone ?? 'User',
+                            user.email ?? 'User',
                             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                   color: Colors.grey[600],
                                 ),

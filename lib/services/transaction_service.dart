@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import '../models/transaction_model.dart';
 import 'firebase_service.dart';
 
@@ -237,6 +238,169 @@ class TransactionService {
     } catch (e) {
       // Return empty list on error (e.g., missing index)
       return [];
+    }
+  }
+
+  /// Get active transactions (for admin panel)
+  static Stream<List<TransactionModel>> getActiveTransactions() {
+    try {
+      return _collection
+          .where('status', isEqualTo: TransactionStatus.active.toString().split('.').last)
+          .orderBy('startDate', descending: true)
+          .snapshots()
+          .map((snapshot) {
+            return snapshot.docs
+                .map((doc) {
+                  try {
+                    return TransactionModel.fromJson(doc.data(), doc.id);
+                  } catch (e) {
+                    debugPrint('[ERROR] [TransactionService] Invalid transaction document: ${doc.id}, error: $e');
+                    return null;
+                  }
+                })
+                .where((transaction) => transaction != null)
+                .cast<TransactionModel>()
+                .toList();
+          })
+          .handleError((error) {
+            debugPrint('[ERROR] [TransactionService] Active transactions stream error: $error');
+            return <TransactionModel>[];
+          });
+    } catch (e) {
+      debugPrint('[ERROR] [TransactionService] Failed to create active transactions stream: $e');
+      return Stream.value(<TransactionModel>[]);
+    }
+  }
+
+  /// Get overdue transactions (for admin panel)
+  static Stream<List<TransactionModel>> getOverdueTransactions() {
+    try {
+      final now = DateTime.now();
+      return _collection
+          .where('status', isEqualTo: TransactionStatus.active.toString().split('.').last)
+          .where('type', isEqualTo: TransactionType.rental.toString().split('.').last)
+          .orderBy('endDate', descending: false)
+          .snapshots()
+          .map((snapshot) {
+            return snapshot.docs
+                .map((doc) {
+                  try {
+                    final transaction = TransactionModel.fromJson(doc.data(), doc.id);
+                    // Check if actually overdue
+                    if (transaction.endDate != null && now.isAfter(transaction.endDate!)) {
+                      return transaction;
+                    }
+                    return null;
+                  } catch (e) {
+                    debugPrint('[ERROR] [TransactionService] Invalid transaction document: ${doc.id}, error: $e');
+                    return null;
+                  }
+                })
+                .where((transaction) => transaction != null)
+                .cast<TransactionModel>()
+                .toList();
+          })
+          .handleError((error) {
+            debugPrint('[ERROR] [TransactionService] Overdue transactions stream error: $error');
+            return <TransactionModel>[];
+          });
+    } catch (e) {
+      debugPrint('[ERROR] [TransactionService] Failed to create overdue transactions stream: $e');
+      return Stream.value(<TransactionModel>[]);
+    }
+  }
+
+  /// Update transaction status with completed timestamp
+  static Future<void> updateTransactionStatusWithTimestamp(
+    String transactionId, 
+    TransactionStatus status
+  ) async {
+    try {
+      debugPrint('[INFO] [TransactionService] Updating transaction status: $transactionId to $status');
+      
+      final updateData = <String, dynamic>{
+        'status': status.toString().split('.').last,
+      };
+
+      // Add completed timestamp when marking as completed
+      if (status == TransactionStatus.completed) {
+        updateData['completedAt'] = DateTime.now().toIso8601String();
+      }
+
+      await _collection.doc(transactionId).update(updateData);
+      debugPrint('[OK] [TransactionService] Transaction status updated successfully');
+    } catch (e) {
+      debugPrint('[ERROR] [TransactionService] Failed to update transaction status: $e');
+      throw Exception('Failed to update transaction status: $e');
+    }
+  }
+
+  /// Mark transaction as received confirmed
+  static Future<void> markAsReceivedConfirmed(String transactionId) async {
+    try {
+      debugPrint('[INFO] [TransactionService] Marking transaction as received: $transactionId');
+      
+      await _collection.doc(transactionId).update({
+        'receivedConfirmed': true,
+      });
+      debugPrint('[OK] [TransactionService] Transaction marked as received successfully');
+    } catch (e) {
+      debugPrint('[ERROR] [TransactionService] Failed to mark transaction as received: $e');
+      throw Exception('Failed to mark transaction as received: $e');
+    }
+  }
+
+  /// Update overdue transactions (should be called periodically)
+  static Future<void> updateOverdueTransactions() async {
+    try {
+      debugPrint('[INFO] [TransactionService] Checking for overdue transactions');
+      
+      final now = DateTime.now();
+      final snapshot = await _collection
+          .where('status', isEqualTo: TransactionStatus.active.toString().split('.').last)
+          .where('type', isEqualTo: TransactionType.rental.toString().split('.').last)
+          .get();
+
+      final batch = FirebaseService.firestore.batch();
+      int updatedCount = 0;
+
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        final endDateStr = data['endDate'] as String?;
+        
+        if (endDateStr != null) {
+          final endDate = DateTime.tryParse(endDateStr);
+          if (endDate != null && now.isAfter(endDate)) {
+            // Mark as overdue
+            batch.update(doc.reference, {
+              'status': TransactionStatus.overdue.toString().split('.').last,
+            });
+            updatedCount++;
+          }
+        }
+      }
+
+      if (updatedCount > 0) {
+        await batch.commit();
+        debugPrint('[OK] [TransactionService] Updated $updatedCount overdue transactions');
+      } else {
+        debugPrint('[INFO] [TransactionService] No overdue transactions found');
+      }
+    } catch (e) {
+      debugPrint('[ERROR] [TransactionService] Failed to update overdue transactions: $e');
+      throw Exception('Failed to update overdue transactions: $e');
+    }
+  }
+
+  /// Delete transaction (admin only)
+  static Future<void> deleteTransaction(String transactionId) async {
+    try {
+      debugPrint('[INFO] [TransactionService] Deleting transaction: $transactionId');
+      await _collection.doc(transactionId).delete();
+      debugPrint('[OK] [TransactionService] Transaction deleted successfully');
+    } catch (e) {
+      debugPrint('[ERROR] [TransactionService] Failed to delete transaction: $e');
+      throw Exception('Failed to delete transaction: $e');
     }
   }
 }

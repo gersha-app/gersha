@@ -9,7 +9,7 @@ import '../../services/user_service.dart';
 /// This screen is **completely isolated** from the normal user dashboard.
 /// It focuses purely on admin-level user management powers:
 /// - List users with verificationStatus == "pending"
-/// - Verify users (set verificationStatus = "verified")
+/// - Verify users (set verificationStatus = "approved")
 /// - Reject users  (set verificationStatus = "rejected")
 /// - Promote users to admin (set role = "admin")
 class AdminDashboardScreen extends StatefulWidget {
@@ -226,10 +226,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   color: Colors.orange,
                 ),
                 _buildStatusChip(
-                  label: user.kycRequired ? 'KYC Required' : 'KYC Not Required',
-                  color: user.kycRequired ? Colors.red : Colors.green,
-                ),
-                _buildStatusChip(
                   label:
                       'Agreement: ${user.agreementAccepted ? 'Accepted' : 'Not accepted'}',
                   color: user.agreementAccepted ? Colors.green : Colors.red,
@@ -258,7 +254,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       ? null
                       : () => _handleUpdateVerification(
                             user,
-                            VerificationStatus.verified,
+                            VerificationStatus.approved,
                           ),
                 ),
                 const SizedBox(width: 8),
@@ -324,7 +320,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            status == VerificationStatus.verified
+            status == VerificationStatus.approved
                 ? 'User verified successfully'
                 : 'User rejected successfully',
           ),

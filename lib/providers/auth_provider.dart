@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'dart:developer' as developer;
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
 
@@ -94,10 +93,13 @@ class AuthProvider with ChangeNotifier {
   }) async {
     try {
       debugPrint('[INFO] [AuthProvider] Sign up requested for: $email');
+      
+      // Set loading state and clear errors
       _isLoading = true;
       _errorMessage = null;
       notifyListeners();
 
+      // Perform signup with strict async/await
       final user = await AuthService.signUpWithEmailAndPassword(
         email: email,
         password: password,
@@ -109,15 +111,12 @@ class AuthProvider with ChangeNotifier {
         _currentUser = user;
         _isLoading = false;
         _errorMessage = null;
-        // Notify listeners immediately so AuthWrapperScreen can react
         notifyListeners();
-        // Small delay to ensure state is propagated
-        await Future.delayed(const Duration(milliseconds: 100));
         return true;
       } else {
-        debugPrint('[ERROR] [AuthProvider] Sign up failed: User document not created');
+        debugPrint('[ERROR] [AuthProvider] Sign up failed: User is null');
         _isLoading = false;
-        _errorMessage = 'Sign up failed. User document not created.';
+        _errorMessage = 'Sign up failed. Please try again.';
         notifyListeners();
         return false;
       }
@@ -202,23 +201,35 @@ class AuthProvider with ChangeNotifier {
   }
 
   /// Sign out
-  /// Only calls Firebase Auth signOut - navigation happens automatically via authStateChanges
+  /// Calls Firebase Auth signOut and clears local provider state
   Future<void> signOut() async {
     try {
+      debugPrint('[INFO] [AuthProvider] Sign out requested');
       _isLoading = true;
       notifyListeners();
 
       await AuthService.signOut();
-      _currentUser = null;
-      _isLoading = false;
-      _errorMessage = null;
-      notifyListeners();
+      
+      // Clear local state explicitly
+      clearState();
+      
+      debugPrint('[OK] [AuthProvider] Sign out completed and state cleared');
       // Navigation will happen automatically via authStateChanges in AuthWrapperScreen
     } catch (e) {
+      debugPrint('[ERROR] [AuthProvider] Sign out error: $e');
       _isLoading = false;
       _errorMessage = e.toString();
       notifyListeners();
     }
+  }
+
+  /// Clear all local state
+  /// Useful when logging out to ensure no stale data remains
+  void clearState() {
+    _currentUser = null;
+    _isLoading = false;
+    _errorMessage = null;
+    notifyListeners();
   }
 
   /// Refresh current user data

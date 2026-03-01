@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:uuid/uuid.dart';
 import '../../models/listing_model.dart';
-import '../../providers/auth_provider.dart';
 import '../../services/listing_service.dart';
 
 /// Admin screen to add or edit a listing
+/// BULLETPROOF: Uses FirebaseAuth.instance.currentUser directly
 /// - If [existingListing] is null → create mode
 /// - If [existingListing] is provided → edit mode
 class AdminEditListingScreen extends StatefulWidget {
@@ -89,11 +89,11 @@ class _AdminEditListingScreenState extends State<AdminEditListingScreen> {
     });
 
     try {
-      final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final currentUser = authProvider.currentUser;
+      // BULLETPROOF: Get current admin directly from Firebase Auth
+      final currentUser = FirebaseAuth.instance.currentUser;
 
       // Admin can create listings even if currentUser is null,
-      // but we still try to attribute ownerId to the admin when possible.
+      // but we still try to attribute ownerId to admin when possible.
       final ownerId = widget.existingListing?.ownerId ?? (currentUser?.uid ?? '');
 
       // Parse duration (default to 30 days if not provided)

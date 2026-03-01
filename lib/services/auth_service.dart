@@ -1,18 +1,19 @@
-import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../models/user_model.dart';
 import 'firebase_service.dart';
-import 'user_service.dart';
 
 /// Authentication service using Firebase Authentication
 /// Supports Email/Password and Phone Number authentication
 class AuthService {
-  /// Sign in with email and password
-  /// After successful authentication, fetches or creates user document in Firestore
+  /// BULLETPROOF: Sign in with email and password
+  /// Uses DIRECT Firestore access: users/{uid} - NO where queries
+  /// Auto self-healing for missing user documents
   static Future<UserModel?> signInWithEmailAndPassword(
       String email, String password) async {
     try {
-      debugPrint('[INFO] [AuthService] Starting sign in for: ${email.trim()}');
+      debugPrint('[INFO] [AuthService] BULLETPROOF sign in for: ${email.trim()}');
       
       // Authenticate with Firebase Auth
       final credential = await FirebaseService.auth.signInWithEmailAndPassword(
@@ -24,132 +25,149 @@ class AuthService {
         final uid = credential.user!.uid;
         debugPrint('[OK] [AuthService] Firebase Auth sign in successful: $uid');
         
-        // Get user document from Firestore
-        var user = await UserService.getUser(uid);
+        // DIRECT ACCESS: users/{uid} - NO where queries
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .get();
         
-        // If user document doesn't exist, create it
-        if (user == null) {
-          debugPrint('[WARN] [AuthService] User document not found, creating...');
-          try {
-            await UserService.createUser(
-              uid: uid,
-              email: email.trim(),
-              name: credential.user!.displayName,
-            );
-            debugPrint('[OK] [AuthService] User document created');
-          } catch (e) {
-            debugPrint('[ERROR] [AuthService] Failed to create user document: $e');
-            throw Exception('Failed to create user document: $e');
+        if (!userDoc.exists) {
+          debugPrint('[WARN] [AuthService] User document missing. AUTO-HEALING - creating profile.');
+          await _createUserProfileBulletproof(
+            uid,
+            email.trim(),
+            credential.user!.displayName,
+            credential.user!.phoneNumber,
+          );
+          
+          // Re-fetch after creation
+          final refreshedDoc = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(uid)
+              .get();
+              
+          if (!refreshedDoc.exists) {
+            debugPrint('[ERROR] [AuthService] Profile creation failed');
+            throw Exception('Profile creation failed - document still missing');
           }
           
-          // Wait a moment for Firestore to be ready
-          await Future.delayed(const Duration(milliseconds: 500));
-          user = await UserService.getUser(uid);
-          
-          // Retry once if still null
-          if (user == null) {
-            debugPrint('[WARN] [AuthService] User document still not found, retrying...');
-            await Future.delayed(const Duration(milliseconds: 500));
-            user = await UserService.getUser(uid);
-          }
-        } else {
-          debugPrint('[OK] [AuthService] User document found');
+          debugPrint('[OK] [AuthService] Profile created and verified');
+          return UserModel.fromJson(refreshedDoc.data()!, uid);
         }
         
-        if (user != null) {
-          debugPrint('[OK] [AuthService] Sign in successful, user: ${user.email}');
-        } else {
-          debugPrint('[ERROR] [AuthService] User document still null after retries');
-        }
-        
-        return user;
+        debugPrint('[OK] [AuthService] User document found');
+        return UserModel.fromJson(userDoc.data()!, uid);
       }
+      
       debugPrint('[ERROR] [AuthService] Credential user is null');
       return null;
-    } on firebase_auth.FirebaseAuthException catch (e) {
+    } on FirebaseAuthException catch (e) {
       debugPrint('[ERROR] [AuthService] Firebase Auth Exception: ${e.code} - ${e.message}');
       throw _handleAuthException(e);
     } catch (e, stackTrace) {
-      debugPrint('[ERROR] [AuthService] Sign in failed: $e');
+      debugPrint('[ERROR] [AuthService] BULLETPROOF sign in failed: $e');
       debugPrint('Stack trace: $stackTrace');
       throw Exception('Sign in failed: $e');
     }
   }
 
-  /// Sign up with email and password
-  /// Creates Firebase Auth user and user document in Firestore
+  /// BULLETPROOF: Sign up with email and password
+  /// STRICT SEQUENCE: auth -> profile -> navigate
+  /// Uses DIRECT Firestore access: users/{uid} - NO where queries
+  /// All operations properly awaited - NO unawaited calls
   static Future<UserModel?> signUpWithEmailAndPassword({
     required String email,
     required String password,
     String? name,
   }) async {
     try {
-      debugPrint('[INFO] [AuthService] Starting sign up for: ${email.trim()}');
+      debugPrint('[INFO] [AuthService] BULLETPROOF signup starting for: ${email.trim()}');
       
-      // Create Firebase Auth user
-      final credential = await FirebaseService.auth.createUserWithEmailAndPassword(
+      // STEP 1: Create Firebase Auth user
+      final cred = await FirebaseService.auth.createUserWithEmailAndPassword(
         email: email.trim(),
         password: password,
       );
 
-      if (credential.user != null) {
-        final uid = credential.user!.uid;
-        debugPrint('[OK] [AuthService] Firebase Auth user created: $uid');
-        
-        // Update display name if provided
-        if (name != null && name.isNotEmpty) {
-          try {
-            await credential.user!.updateDisplayName(name);
-            await credential.user!.reload();
-            debugPrint('[OK] [AuthService] Display name updated: $name');
-          } catch (e) {
-            debugPrint('[WARN] [AuthService] Display name update failed: $e');
-            // Continue with user creation
-          }
-        }
-        
-        // Create user document in Firestore
-        try {
-          await UserService.createUser(
-            uid: uid,
-            email: email.trim(),
-            name: name,
-          );
-          debugPrint('[OK] [AuthService] User document created in Firestore');
-        } catch (e) {
-          debugPrint('[ERROR] [AuthService] Failed to create user document: $e');
-          throw Exception('Failed to create user document: $e');
-        }
-        
-        // Wait a moment for Firestore to be ready
-        await Future.delayed(const Duration(milliseconds: 500));
-        
-        // Get and return user document (retry if needed)
-        var user = await UserService.getUser(uid);
-        if (user == null) {
-          debugPrint('[WARN] [AuthService] User document not found, retrying...');
-          // Retry once after a short delay
-          await Future.delayed(const Duration(milliseconds: 500));
-          user = await UserService.getUser(uid);
-        }
-        
-        if (user != null) {
-          debugPrint('[OK] [AuthService] User document retrieved successfully');
-        } else {
-          debugPrint('[ERROR] [AuthService] User document still not found after retry');
-        }
-        
-        return user;
+      if (cred.user == null) {
+        debugPrint('[ERROR] [AuthService] Firebase Auth user is null');
+        throw Exception('Failed to create user account');
       }
-      debugPrint('[ERROR] [AuthService] Credential user is null');
-      return null;
-    } on firebase_auth.FirebaseAuthException catch (e) {
-      debugPrint('[ERROR] [AuthService] Firebase Auth Exception: ${e.code} - ${e.message}');
-      throw _handleAuthException(e);
+
+      final uid = cred.user!.uid;
+      debugPrint('[OK] [AuthService] Firebase Auth user created: $uid');
+
+      // STEP 2: Update display name if provided (non-critical)
+      if (name != null && name.isNotEmpty) {
+        try {
+          await cred.user!.updateDisplayName(name);
+          await cred.user!.reload();
+          debugPrint('[OK] [AuthService] Display name updated: $name');
+        } catch (e) {
+          debugPrint('[WARN] [AuthService] Display name update failed: $e');
+          // Continue with user creation - not critical
+        }
+      }
+
+      // STEP 3: IMMEDIATELY create Firestore document - CRITICAL
+      debugPrint('[INFO] [AuthService] Creating Firestore profile document');
+      await _createUserProfileBulletproof(uid, email.trim(), name, cred.user!.phoneNumber);
+
+      // STEP 4: Verify profile was created and return user model
+      debugPrint('[INFO] [AuthService] Verifying profile creation');
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+
+      if (!userDoc.exists) {
+        debugPrint('[ERROR] [AuthService] Profile document not found after creation');
+        throw Exception('Profile document was not created');
+      }
+
+      final userModel = UserModel.fromJson(userDoc.data()!, uid);
+      debugPrint('[OK] [AuthService] BULLETPROOF signup completed successfully');
+      
+      return userModel;
+      
     } catch (e, stackTrace) {
-      debugPrint('[ERROR] [AuthService] Sign up failed: $e');
+      debugPrint('[ERROR] [AuthService] BULLETPROOF signup error: $e');
       debugPrint('Stack trace: $stackTrace');
-      throw Exception('Sign up failed: $e');
+      rethrow;
+    }
+  }
+
+  /// BULLETPROOF: Create user profile with ALL required fields
+  /// Direct Firestore access: users/{uid} - NO where queries
+  static Future<void> _createUserProfileBulletproof(
+    String uid,
+    String email,
+    String? name,
+    String? phone,
+  ) async {
+    debugPrint('[INFO] [AuthService] Creating BULLETPROOF profile for UID: $uid');
+    
+    try {
+      // DIRECT ACCESS: users/{uid} - NO where queries
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .set({
+            'uid': uid,
+            'email': email,
+            'name': name ?? '',
+            'phone': phone ?? '',
+            'role': 'user',
+            'verificationStatus': 'not_submitted',
+            'agreementAccepted': false,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+          
+      debugPrint('[OK] [AuthService] BULLETPROOF profile created successfully');
+    } catch (e, stackTrace) {
+      debugPrint('[ERROR] [AuthService] BULLETPROOF profile creation failed: $e');
+      debugPrint('Stack trace: $stackTrace');
+      rethrow;
     }
   }
 
@@ -195,7 +213,7 @@ class AuthService {
   }) async {
     try {
       // Create phone auth credential
-      final credential = firebase_auth.PhoneAuthProvider.credential(
+      final credential = PhoneAuthProvider.credential(
         verificationId: verificationId,
         smsCode: smsCode,
       );
@@ -207,39 +225,65 @@ class AuthService {
         return await _handlePhoneAuthSuccess(credential);
       }
       return null;
-    } on firebase_auth.FirebaseAuthException catch (e) {
+    } on FirebaseAuthException catch (e) {
       throw _handleAuthException(e);
     } catch (e) {
       throw Exception('Phone sign in failed: $e');
     }
   }
 
-  /// Handle successful phone authentication
+  /// BULLETPROOF: Handle successful phone authentication
+  /// Uses DIRECT Firestore access: users/{uid} - NO where queries
+  /// Auto self-healing for missing user documents
   static Future<UserModel?> _handlePhoneAuthSuccess(
-      firebase_auth.PhoneAuthCredential credential) async {
+      PhoneAuthCredential credential) async {
     try {
       final authResult = await FirebaseService.auth.signInWithCredential(credential);
       
       if (authResult.user != null) {
         final uid = authResult.user!.uid;
         final phone = authResult.user!.phoneNumber;
+        debugPrint('[OK] [AuthService] Phone auth successful: $uid, phone: $phone');
         
-        // Get user document from Firestore
-        var user = await UserService.getUser(uid);
+        // DIRECT ACCESS: users/{uid} - NO where queries
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .get();
         
-        // If user document doesn't exist, create it
-        if (user == null) {
-          await UserService.createUser(
-            uid: uid,
-            phone: phone,
+        if (!userDoc.exists) {
+          debugPrint('[WARN] [AuthService] User document missing. AUTO-HEALING - creating profile.');
+          await _createUserProfileBulletproof(
+            uid,
+            authResult.user!.email ?? '',
+            authResult.user!.displayName,
+            phone,
           );
-          user = await UserService.getUser(uid);
+          
+          // Re-fetch after creation
+          final refreshedDoc = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(uid)
+              .get();
+              
+          if (!refreshedDoc.exists) {
+            debugPrint('[ERROR] [AuthService] Profile creation failed');
+            throw Exception('Profile creation failed - document still missing');
+          }
+          
+          debugPrint('[OK] [AuthService] Profile created and verified');
+          return UserModel.fromJson(refreshedDoc.data()!, uid);
         }
         
-        return user;
+        debugPrint('[OK] [AuthService] User document found');
+        return UserModel.fromJson(userDoc.data()!, uid);
       }
+      
+      debugPrint('[ERROR] [AuthService] Phone auth result user is null');
       return null;
-    } catch (e) {
+    } catch (e, stackTrace) {
+      debugPrint('[ERROR] [AuthService] BULLETPROOF phone auth handling failed: $e');
+      debugPrint('Stack trace: $stackTrace');
       throw Exception('Phone auth handling failed: $e');
     }
   }
@@ -254,35 +298,94 @@ class AuthService {
   }
 
   /// Get current authenticated user from Firebase Auth
-  static firebase_auth.User? getCurrentFirebaseUser() {
+  static User? getCurrentFirebaseUser() {
     return FirebaseService.auth.currentUser;
   }
 
-  /// Get current user document from Firestore
+  /// BULLETPROOF: Get current user document from Firestore
+  /// Uses DIRECT Firestore access: users/{uid} - NO where queries
   static Future<UserModel?> getCurrentUser() async {
     final firebaseUser = getCurrentFirebaseUser();
     if (firebaseUser != null) {
-      return await UserService.getUser(firebaseUser.uid);
+      debugPrint('[INFO] [AuthService] Getting current user for UID: ${firebaseUser.uid}');
+      
+      try {
+        // DIRECT ACCESS: users/{uid} - NO where queries
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(firebaseUser.uid)
+            .get();
+            
+        if (userDoc.exists) {
+          debugPrint('[OK] [AuthService] Current user document found');
+          return UserModel.fromJson(userDoc.data()!, firebaseUser.uid);
+        } else {
+          debugPrint('[WARN] [AuthService] Current user document not found');
+          return null;
+        }
+      } catch (e, stackTrace) {
+        debugPrint('[ERROR] [AuthService] Failed to get current user: $e');
+        debugPrint('Stack trace: $stackTrace');
+        return null;
+      }
     }
+    debugPrint('[INFO] [AuthService] No authenticated Firebase user');
     return null;
   }
 
-  /// Get current user stream (real-time updates)
+  /// BULLETPROOF: Get current user stream (real-time updates)
+  /// Uses DIRECT Firestore access: users/{uid} - NO where queries
   static Stream<UserModel?> getCurrentUserStream() {
     return FirebaseService.auth.authStateChanges().asyncMap((firebaseUser) async {
+      if (firebaseUser == null) return null;
+
       try {
-        if (firebaseUser != null) {
-          return await UserService.getUser(firebaseUser.uid);
+        debugPrint('[INFO] [AuthService] Stream: Getting user for UID: ${firebaseUser.uid}');
+        
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(firebaseUser.uid)
+            .get();
+            
+        if (userDoc.exists) {
+          debugPrint('[OK] [AuthService] Stream: User document found');
+          return UserModel.fromJson(userDoc.data()!, firebaseUser.uid);
+        } else {
+          debugPrint('[WARN] [AuthService] Stream: User document not found. AUTO-HEALING...');
+          await _createUserProfileBulletproof(
+            firebaseUser.uid,
+            firebaseUser.email ?? '',
+            firebaseUser.displayName,
+            firebaseUser.phoneNumber,
+          );
+          
+          final refreshedDoc = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(firebaseUser.uid)
+              .get();
+              
+          if (refreshedDoc.exists) {
+            return UserModel.fromJson(refreshedDoc.data()!, firebaseUser.uid);
+          }
+          throw Exception('Profile creation failed - stream auto-healing');
         }
-        return null;
-      } catch (e) {
-        // Return null on error
-        return null;
+      } catch (e, stackTrace) {
+        debugPrint('[ERROR] [AuthService] Stream error: $e');
+        debugPrint('Stack trace: $stackTrace');
+        
+        // Return a minimal model rather than null to prevent physical logout
+        return UserModel(
+          uid: firebaseUser.uid,
+          email: firebaseUser.email ?? '',
+          name: firebaseUser.displayName ?? '',
+          phone: firebaseUser.phoneNumber ?? '',
+          role: UserRole.user,
+          verificationStatus: VerificationStatus.not_submitted,
+          agreementAccepted: false,
+          createdAt: DateTime.now(),
+        );
       }
-    }).handleError((error) {
-      // Handle stream errors gracefully
-      return null;
-    });
+    }); // Removed handleError that blindly returned null
   }
 
   /// Check if user is logged in
@@ -297,7 +400,7 @@ class AuthService {
   }
 
   /// Handle Firebase Auth exceptions and return user-friendly messages
-  static String _handleAuthException(firebase_auth.FirebaseAuthException e) {
+  static String _handleAuthException(FirebaseAuthException e) {
     switch (e.code) {
       case 'weak-password':
         return 'The password provided is too weak.';

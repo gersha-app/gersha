@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../providers/auth_provider.dart';
-import '../services/user_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/user_model.dart';
 import 'agreement_confirmation_screen.dart';
 
-/// Identity verification screen where users provide verification documents
-/// Stores only masked/last few digits for security
+/// BULLETPROOF identity verification screen
+/// Uses FirebaseAuth.instance.currentUser directly - NO provider dependencies
+/// Auto self-healing for missing user documents
+/// Direct Firestore access: users/{uid} - NO where queries
 class IdentityVerificationScreen extends StatefulWidget {
   const IdentityVerificationScreen({super.key});
 
@@ -44,8 +45,11 @@ class _IdentityVerificationScreenState extends State<IdentityVerificationScreen>
     return '****$last4';
   }
 
-  /// Handle verification submission
-  /// Stores only masked document number in Firestore
+  /// BULLETPROOF: Handle verification submission with immediate navigation
+  /// Uses FirebaseAuth.instance.currentUser directly - NO provider dependencies
+  /// Auto self-healing for missing user documents
+  /// Direct Firestore access: users/{uid} - NO where queries
+  /// IMMEDIATE NAVIGATION after successful verification
   Future<void> _handleVerification() async {
     if (_formKey.currentState!.validate() && _selectedDocumentType != null) {
       setState(() {
@@ -53,35 +57,44 @@ class _IdentityVerificationScreenState extends State<IdentityVerificationScreen>
       });
 
       try {
-        final authProvider = Provider.of<AuthProvider>(context, listen: false);
-        final user = authProvider.currentUser;
+        debugPrint('[INFO] [IdentityVerification] BULLETPROOF verification starting');
         
-        if (user != null) {
-          // Mask the document number (store only last few digits)
-          final maskedNumber = _maskDocumentNumber(_documentNumberController.text.trim());
-          
-          // Update verification status in Firestore
-          await UserService.updateVerification(
-            uid: user.uid,
-            status: VerificationStatus.verified,
-            documentType: _selectedDocumentType!,
-            maskedDocumentNumber: maskedNumber,
-          );
-
-          // Refresh user data
-          await authProvider.refreshUser();
-
-          if (mounted) {
-            setState(() {
-              _isLoading = false;
-            });
-            // Navigation happens automatically via authStateChanges in AuthWrapperScreen
-            // The wrapper will detect the updated verification status and show AgreementConfirmationScreen
-          }
-        } else {
-          throw Exception('User not found');
+        // BULLETPROOF: Get current user directly from Firebase Auth
+        final user = FirebaseAuth.instance.currentUser;
+        if (user == null) {
+          debugPrint('[ERROR] [IdentityVerification] No authenticated user found');
+          throw Exception("No authenticated user");
         }
-      } catch (e) {
+        
+        debugPrint('[INFO] [IdentityVerification] Authenticated user: ${user.uid}, email: ${user.email}');
+        final uid = user.uid;
+
+        // BULLETPROOF: Auto self-healing - ensure user document exists
+        await _ensureUserDocumentExists(uid, user);
+
+        // Mask the document number (store only last few digits)
+        final maskedNumber = _maskDocumentNumber(_documentNumberController.text.trim());
+        debugPrint('[INFO] [IdentityVerification] Updating verification with masked number: $maskedNumber');
+
+        // BULLETPROOF: Direct Firestore access: users/{uid} - NO where queries
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .update({
+              'verificationStatus': VerificationStatus.pending.toString().split('.').last,
+              'verificationDocumentType': _selectedDocumentType!,
+              'verificationDocumentNumber': maskedNumber,
+            });
+
+        debugPrint('[OK] [IdentityVerification] Verification updated successfully');
+
+        // CRITICAL: Immediately refresh and navigate
+        await _verifyIdentityAndNavigate(uid);
+
+      } catch (e, stackTrace) {
+        debugPrint('[ERROR] [IdentityVerification] Verification failed: $e');
+        debugPrint('Stack trace: $stackTrace');
+        
         if (mounted) {
           setState(() {
             _isLoading = false;
@@ -94,6 +107,110 @@ class _IdentityVerificationScreenState extends State<IdentityVerificationScreen>
           );
         }
       }
+    }
+  }
+
+  /// BULLETPROOF: Verify identity and navigate immediately
+  /// Ensures navigation happens without app restart
+  Future<void> _verifyIdentityAndNavigate(String uid) async {
+    try {
+      debugPrint('[INFO] [IdentityVerification] REFRESHING user document for navigation');
+      
+      // Immediately fetch updated document
+      final updatedDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+
+      if (!updatedDoc.exists) {
+        debugPrint('[ERROR] [IdentityVerification] Updated document not found');
+        throw Exception('Updated document not found');
+      }
+
+      final userData = updatedDoc.data()!;
+      debugPrint('[INFO] [IdentityVerification] USER DOC DATA: $userData');
+      
+      final verificationStatus = userData['verificationStatus'] as String?;
+      debugPrint('[INFO] [IdentityVerification] VERIFICATION STATUS: $verificationStatus');
+
+      if (verificationStatus == 'pending' && mounted) {
+        debugPrint('[INFO] [IdentityVerification] NAVIGATING TO AGREEMENT SCREEN');
+        
+        // IMMEDIATE NAVIGATION - no reliance on AuthWrapper
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const AgreementConfirmationScreen()),
+        );
+      } else {
+        debugPrint('[ERROR] [IdentityVerification] Verification status not updated: $verificationStatus');
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Verification update failed. Please try again.'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      }
+    } catch (e, stackTrace) {
+      debugPrint('[ERROR] [IdentityVerification] Navigation failed: $e');
+      debugPrint('Stack trace: $stackTrace');
+      
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Navigation failed: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  /// BULLETPROOF: Auto self-healing - ensure user document exists
+  /// Direct Firestore access: users/{uid} - NO where queries
+  Future<void> _ensureUserDocumentExists(String uid, User firebaseUser) async {
+    debugPrint('[INFO] [IdentityVerification] Ensuring user document exists for UID: $uid');
+    
+    try {
+      // DIRECT ACCESS: users/{uid} - NO where queries
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+      
+      if (!userDoc.exists) {
+        debugPrint('[WARN] [IdentityVerification] User document missing. AUTO-HEALING - creating profile.');
+        
+        // Create minimal user document automatically
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .set({
+              'uid': uid,
+              'email': firebaseUser.email ?? '',
+              'name': firebaseUser.displayName ?? '',
+              'phone': firebaseUser.phoneNumber ?? '',
+              'role': 'user',
+              'verificationStatus': VerificationStatus.not_submitted.toString().split('.').last,
+              'agreementAccepted': false,
+              'createdAt': FieldValue.serverTimestamp(),
+            });
+            
+        debugPrint('[OK] [IdentityVerification] User profile created via auto-healing');
+      } else {
+        debugPrint('[INFO] [IdentityVerification] User document exists');
+      }
+    } catch (e, stackTrace) {
+      debugPrint('[ERROR] [IdentityVerification] Auto-healing failed: $e');
+      debugPrint('Stack trace: $stackTrace');
+      rethrow;
     }
   }
 

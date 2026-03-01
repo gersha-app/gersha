@@ -1,16 +1,19 @@
 /// Transaction model for tracking donations and rentals
-/// Fields: transactionId, listingId, ownerId, receiverId, type, amount, duration, startDate, endDate, status
+/// Fields: transactionId, listingId, ownerId, receiverId, type, amount, duration, startDate, endDate, status, receivedConfirmed, createdAt, completedAt
 class TransactionModel {
   final String transactionId; // Unique transaction ID
-  final String listingId; // ID of the listing/item
-  final String ownerId; // Firebase Auth UID of the item owner
-  final String receiverId; // Firebase Auth UID of the receiver/renter
+  final String listingId; // ID of listing/item
+  final String ownerId; // Firebase Auth UID of item owner
+  final String receiverId; // Firebase Auth UID of receiver/renter
   final TransactionType type; // 'donation' or 'rental'
   final double amount; // In INR, 0 for donations
   final int duration; // Duration in days
   final DateTime startDate; // When transaction started
   final DateTime? endDate; // When transaction ended (return date for rentals)
-  final TransactionStatus status; // 'active', 'completed', 'cancelled'
+  final TransactionStatus status; // 'active', 'completed', 'cancelled', 'overdue'
+  final bool receivedConfirmed; // Whether receiver confirmed receiving the item
+  final DateTime createdAt; // When transaction was created
+  final DateTime? completedAt; // When transaction was completed
 
   TransactionModel({
     required this.transactionId,
@@ -23,6 +26,9 @@ class TransactionModel {
     required this.startDate,
     this.endDate,
     this.status = TransactionStatus.active,
+    this.receivedConfirmed = false,
+    required this.createdAt,
+    this.completedAt,
   });
 
   /// Convert TransactionModel to Map for Firestore storage
@@ -38,6 +44,9 @@ class TransactionModel {
       'startDate': startDate.toIso8601String(),
       'endDate': endDate?.toIso8601String(),
       'status': status.toString().split('.').last,
+      'receivedConfirmed': receivedConfirmed,
+      'createdAt': createdAt.toIso8601String(),
+      'completedAt': completedAt?.toIso8601String(),
     };
   }
 
@@ -64,6 +73,13 @@ class TransactionModel {
         (e) => e.toString().split('.').last == (json['status'] as String? ?? 'active'),
         orElse: () => TransactionStatus.active,
       ),
+      receivedConfirmed: json['receivedConfirmed'] as bool? ?? false,
+      createdAt: json['createdAt'] != null
+          ? DateTime.tryParse(json['createdAt'] as String) ?? DateTime.now()
+          : DateTime.now(),
+      completedAt: json['completedAt'] != null
+          ? DateTime.tryParse(json['completedAt'] as String)
+          : null,
     );
   }
 
@@ -79,6 +95,9 @@ class TransactionModel {
     DateTime? startDate,
     DateTime? endDate,
     TransactionStatus? status,
+    bool? receivedConfirmed,
+    DateTime? createdAt,
+    DateTime? completedAt,
   }) {
     return TransactionModel(
       transactionId: transactionId ?? this.transactionId,
@@ -91,8 +110,27 @@ class TransactionModel {
       startDate: startDate ?? this.startDate,
       endDate: endDate ?? this.endDate,
       status: status ?? this.status,
+      receivedConfirmed: receivedConfirmed ?? this.receivedConfirmed,
+      createdAt: createdAt ?? this.createdAt,
+      completedAt: completedAt ?? this.completedAt,
     );
   }
+
+  /// Check if transaction is overdue (for rentals)
+  bool get isOverdue {
+    if (type == TransactionType.donation) return false;
+    if (endDate == null) return false;
+    return DateTime.now().isAfter(endDate!) && status == TransactionStatus.active;
+  }
+
+  /// Check if transaction is active
+  bool get isActive => status == TransactionStatus.active;
+
+  /// Check if transaction is completed
+  bool get isCompleted => status == TransactionStatus.completed;
+
+  /// Get duration in days (for rentals)
+  int get durationInDays => endDate?.difference(startDate).inDays ?? 0;
 }
 
 /// Transaction type enum
@@ -106,4 +144,5 @@ enum TransactionStatus {
   active, // Transaction is active
   completed, // Transaction completed
   cancelled, // Transaction cancelled
+  overdue, // Transaction is overdue (for rentals)
 }

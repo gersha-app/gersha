@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 import '../models/listing_model.dart';
 import '../models/transaction_model.dart';
@@ -8,9 +8,9 @@ import '../models/user_model.dart';
 import '../services/transaction_service.dart';
 import '../services/listing_service.dart';
 import '../services/user_service.dart';
-import '../providers/auth_provider.dart';
 
 /// Detail screen for receiving/renting an item
+/// BULLETPROOF: Uses FirebaseAuth.instance.currentUser directly
 class ReceiveRentDetailScreen extends StatefulWidget {
   final ListingModel listing;
 
@@ -38,10 +38,11 @@ class _ReceiveRentDetailScreenState extends State<ReceiveRentDetailScreen> {
 
   /// Handle receive/rent action - creates transaction in Firestore
   Future<void> _handleReceiveOrRent() async {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final user = authProvider.currentUser;
+    // BULLETPROOF: Get current user directly from Firebase Auth
+    final user = FirebaseAuth.instance.currentUser;
     
     if (user == null) {
+      debugPrint('[ERROR] [ReceiveRentDetailScreen] No authenticated user found');
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('User not found. Please login again.'),
@@ -164,6 +165,7 @@ class _ReceiveRentDetailScreenState extends State<ReceiveRentDetailScreen> {
           startDate: DateTime.now(),
           endDate: _selectedReturnDate,
           status: TransactionStatus.active,
+          createdAt: DateTime.now(),
         );
 
         // Create transaction in Firestore
