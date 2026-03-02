@@ -4,7 +4,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import '../models/listing_model.dart';
+import '../models/listing_model.dart';
 import '../providers/listing_provider.dart';
+import '../providers/auth_provider.dart' as auth;
+import '../models/user_model.dart';
+import 'identity_verification_screen.dart';
 
 /// Screen for listing a new item (donation or rental)
 /// BULLETPROOF: Uses FirebaseAuth.instance.currentUser directly
@@ -80,6 +84,57 @@ class _ListItemScreenState extends State<ListItemScreen> {
             setState(() {
               _isLoading = false;
             });
+          }
+          return;
+        }
+
+        // Fetch user model to check Verification Status 
+        final userModelProvider = Provider.of<auth.AuthProvider>(context, listen: false);
+        final userModel = userModelProvider.currentUser;
+
+        if (userModel == null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Profile not fully loaded. Please wait and try again.'),
+                backgroundColor: Colors.red,
+              ),
+            );
+            setState(() {
+              _isLoading = false;
+            });
+          }
+          return;
+        }
+
+        if (userModel.verificationStatus != VerificationStatus.approved) {
+          if (mounted) {
+            setState(() {
+              _isLoading = false;
+            });
+            showDialog(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Identity Verification Required'),
+                content: const Text(
+                    'To list items for donation or rent, you must complete your identity verification first.'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Please go to Profile > Verification Status')),
+                      );
+                    },
+                    child: const Text('Go to Profile'),
+                  ),
+                ],
+              ),
+            );
           }
           return;
         }

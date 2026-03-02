@@ -30,31 +30,32 @@ class AuthService {
             .collection('users')
             .doc(uid)
             .get();
-        
+
         if (!userDoc.exists) {
-          debugPrint('[WARN] [AuthService] User document missing. AUTO-HEALING - creating profile.');
-          await _createUserProfileBulletproof(
-            uid,
-            email.trim(),
-            credential.user!.displayName,
-            credential.user!.phoneNumber,
-          );
-          
-          // Re-fetch after creation
-          final refreshedDoc = await FirebaseFirestore.instance
+          debugPrint('[WARN] Profile missing. Creating profile automatically...');
+
+          await FirebaseFirestore.instance
+              .collection('users')
+              .doc(uid)
+              .set({
+            'uid': uid,
+            'email': credential.user!.email ?? '',
+            'name': credential.user!.displayName ?? '',
+            'phone': credential.user!.phoneNumber ?? '',
+            'role': 'user',
+            'verificationStatus': 'not_submitted',
+            'agreementAccepted': false,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+
+          final newDoc = await FirebaseFirestore.instance
               .collection('users')
               .doc(uid)
               .get();
-              
-          if (!refreshedDoc.exists) {
-            debugPrint('[ERROR] [AuthService] Profile creation failed');
-            throw Exception('Profile creation failed - document still missing');
-          }
-          
-          debugPrint('[OK] [AuthService] Profile created and verified');
-          return UserModel.fromJson(refreshedDoc.data()!, uid);
+
+          return UserModel.fromJson(newDoc.data()!, uid);
         }
-        
+
         debugPrint('[OK] [AuthService] User document found');
         return UserModel.fromJson(userDoc.data()!, uid);
       }
@@ -252,27 +253,9 @@ class AuthService {
             .get();
         
         if (!userDoc.exists) {
-          debugPrint('[WARN] [AuthService] User document missing. AUTO-HEALING - creating profile.');
-          await _createUserProfileBulletproof(
-            uid,
-            authResult.user!.email ?? '',
-            authResult.user!.displayName,
-            phone,
-          );
-          
-          // Re-fetch after creation
-          final refreshedDoc = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(uid)
-              .get();
-              
-          if (!refreshedDoc.exists) {
-            debugPrint('[ERROR] [AuthService] Profile creation failed');
-            throw Exception('Profile creation failed - document still missing');
-          }
-          
-          debugPrint('[OK] [AuthService] Profile created and verified');
-          return UserModel.fromJson(refreshedDoc.data()!, uid);
+          debugPrint('[ERROR] [AuthService] User document missing for existing Phone Auth user.');
+          await FirebaseService.auth.signOut();
+          throw Exception('Profile not found. Please sign up again or contact support.');
         }
         
         debugPrint('[OK] [AuthService] User document found');
@@ -351,39 +334,15 @@ class AuthService {
           debugPrint('[OK] [AuthService] Stream: User document found');
           return UserModel.fromJson(userDoc.data()!, firebaseUser.uid);
         } else {
-          debugPrint('[WARN] [AuthService] Stream: User document not found. AUTO-HEALING...');
-          await _createUserProfileBulletproof(
-            firebaseUser.uid,
-            firebaseUser.email ?? '',
-            firebaseUser.displayName,
-            firebaseUser.phoneNumber,
-          );
-          
-          final refreshedDoc = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(firebaseUser.uid)
-              .get();
-              
-          if (refreshedDoc.exists) {
-            return UserModel.fromJson(refreshedDoc.data()!, firebaseUser.uid);
-          }
-          throw Exception('Profile creation failed - stream auto-healing');
+          debugPrint('[WARN] [AuthService] Stream: User document not found.');
+          return null; // Don't auto-heal, let AuthWrapper handle missing doc gracefully
         }
       } catch (e, stackTrace) {
         debugPrint('[ERROR] [AuthService] Stream error: $e');
         debugPrint('Stack trace: $stackTrace');
         
-        // Return a minimal model rather than null to prevent physical logout
-        return UserModel(
-          uid: firebaseUser.uid,
-          email: firebaseUser.email ?? '',
-          name: firebaseUser.displayName ?? '',
-          phone: firebaseUser.phoneNumber ?? '',
-          role: UserRole.user,
-          verificationStatus: VerificationStatus.not_submitted,
-          agreementAccepted: false,
-          createdAt: DateTime.now(),
-        );
+        // Return null instead of a fake `not_submitted` user to avoid KYC looping
+        return null; 
       }
     }); // Removed handleError that blindly returned null
   }

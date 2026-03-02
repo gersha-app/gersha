@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 /// User model to store user information in Firestore
 ///
 /// Firestore-backed fields relevant for routing/onboarding:
@@ -50,29 +52,40 @@ class UserModel {
 
   /// Create UserModel from Firestore document
   factory UserModel.fromJson(Map<String, dynamic> json, String documentId) {
+    DateTime createdAt;
+
+    final rawCreatedAt = json['createdAt'];
+
+    if (rawCreatedAt is Timestamp) {
+      createdAt = rawCreatedAt.toDate();
+    } else if (rawCreatedAt is String) {
+      createdAt = DateTime.tryParse(rawCreatedAt) ?? DateTime.now();
+    } else {
+      createdAt = DateTime.now();
+    }
+
     return UserModel(
       uid: json['uid'] as String? ?? documentId,
       name: json['name'] as String?,
       email: json['email'] as String?,
       phone: json['phone'] as String?,
       role: UserRole.values.firstWhere(
-        (e) => e.toString().split('.').last == (json['role'] as String? ?? 'user'),
+            (e) => e.toString().split('.').last ==
+            (json['role'] as String? ?? 'user'),
         orElse: () => UserRole.user,
       ),
       address: json['address'] as String? ?? '',
       verificationStatus: VerificationStatus.values.firstWhere(
-        (e) => e.toString().split('.').last == (json['verificationStatus'] as String? ?? 'not_submitted'),
+            (e) => e.toString().split('.').last ==
+            (json['verificationStatus'] as String? ?? 'not_submitted'),
         orElse: () => VerificationStatus.not_submitted,
       ),
       verificationDocumentType: json['verificationDocumentType'] as String?,
       verificationDocumentNumber: json['verificationDocumentNumber'] as String?,
       agreementAccepted: json['agreementAccepted'] as bool? ?? false,
-      createdAt: json['createdAt'] != null
-          ? (DateTime.tryParse(json['createdAt'] as String) ?? DateTime.now())
-          : DateTime.now(),
+      createdAt: createdAt,
     );
   }
-
   /// Create a copy with updated fields
   UserModel copyWith({
     String? uid,

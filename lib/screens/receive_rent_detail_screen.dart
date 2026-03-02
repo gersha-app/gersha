@@ -7,7 +7,9 @@ import '../models/transaction_model.dart';
 import '../models/user_model.dart';
 import '../services/transaction_service.dart';
 import '../services/listing_service.dart';
+import '../services/listing_service.dart';
 import '../services/user_service.dart';
+import 'identity_verification_screen.dart';
 
 /// Detail screen for receiving/renting an item
 /// BULLETPROOF: Uses FirebaseAuth.instance.currentUser directly
@@ -49,6 +51,48 @@ class _ReceiveRentDetailScreenState extends State<ReceiveRentDetailScreen> {
           backgroundColor: Colors.red,
         ),
       );
+      return;
+    }
+
+    // Fetch full user model to check verification status
+    final userModel = await UserService.getUser(user.uid);
+    if (userModel == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not load your profile. Please try again.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    // Enforce KYC check before allowing transactions
+    if (userModel.verificationStatus != VerificationStatus.approved) {
+      if (mounted) {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Identity Verification Required'),
+            content: const Text(
+                'To rent or receive items, you must complete your identity verification first.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(context); // Close dialog
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Please go to Profile > Verification Status')),
+                  );
+                },
+                child: const Text('Go to Profile'),
+              ),
+            ],
+          ),
+        );
+      }
       return;
     }
 
