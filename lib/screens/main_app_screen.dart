@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'home_tab_screen.dart';
+import 'home_screen.dart';
 import 'list_item_tab_screen.dart';
-import 'receive_rent_tab_screen.dart';
-import 'user_dashboard_screen.dart';
+import 'activity_screen.dart';
+import 'profile_screen.dart';
 
 /// Main app screen with bottom navigation bar containing 3 tabs
 /// Home: donation and rental history
@@ -20,10 +20,10 @@ class _MainAppScreenState extends State<MainAppScreen> {
 
   // List of screens for bottom navigation
   final List<Widget> _screens = [
-    const HomeTabScreen(), // Home tab - shows history
+    const HomeScreen(), // Home tab - marketplace
     const ListItemTabScreen(), // List Item tab - list items for donation/rent
-    const ReceiveRentTabScreen(), // Receive/Rent tab - browse and receive/rent items
-    const UserDashboardScreen(), // You Tab - user dashboard
+    const ActivityScreen(), // Receive/Rent tab - personal activity
+    const ProfileScreen(), // You Tab - user dashboard
   ];
 
   @override

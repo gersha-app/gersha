@@ -17,6 +17,7 @@ class UserModel {
   final String? verificationDocumentType; // 'aadhaar', 'driving_license', 'passport'
   final String? verificationDocumentNumber; // Masked (last few digits only)
   final bool agreementAccepted; // Digital agreement acceptance
+  final String? avatarUrl; // Avatar image URL
   final DateTime createdAt;
 
   UserModel({
@@ -30,6 +31,7 @@ class UserModel {
     this.verificationDocumentType,
     this.verificationDocumentNumber,
     this.agreementAccepted = false,
+    this.avatarUrl,
     required this.createdAt,
   });
 
@@ -46,6 +48,7 @@ class UserModel {
       'verificationDocumentType': verificationDocumentType,
       'verificationDocumentNumber': verificationDocumentNumber,
       'agreementAccepted': agreementAccepted,
+      'avatarUrl': avatarUrl,
       'createdAt': createdAt.toIso8601String(),
     };
   }
@@ -83,6 +86,7 @@ class UserModel {
       verificationDocumentType: json['verificationDocumentType'] as String?,
       verificationDocumentNumber: json['verificationDocumentNumber'] as String?,
       agreementAccepted: json['agreementAccepted'] as bool? ?? false,
+      avatarUrl: json['avatarUrl'] as String?,
       createdAt: createdAt,
     );
   }
@@ -98,6 +102,7 @@ class UserModel {
     String? verificationDocumentType,
     String? verificationDocumentNumber,
     bool? agreementAccepted,
+    String? avatarUrl,
     DateTime? createdAt,
   }) {
     return UserModel(
@@ -111,6 +116,7 @@ class UserModel {
       verificationDocumentType: verificationDocumentType ?? this.verificationDocumentType,
       verificationDocumentNumber: verificationDocumentNumber ?? this.verificationDocumentNumber,
       agreementAccepted: agreementAccepted ?? this.agreementAccepted,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
       createdAt: createdAt ?? this.createdAt,
     );
   }

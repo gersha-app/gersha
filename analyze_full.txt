@@ -1,0 +1,64 @@
+﻿Analyzing gersha...                                             
+
+warning - The value of the local variable 'type' isn't used - check_errors.dart:13:13 - unused_local_variable
+warning - The value of the local variable 'name' isn't used - check_errors.dart:14:13 - unused_local_variable
+   info - Don't invoke 'print' in production code - check_errors.dart:26:5 - avoid_print
+   info - Don't invoke 'print' in production code - check_errors.dart:29:7 - avoid_print
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\admin\admin_dashboard_screen.dart:397:36 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\admin\admin_dashboard_screen.dart:575:30 - deprecated_member_use
+   info - Don't use 'BuildContext's across async gaps - lib\admin\admin_dashboard_screen.dart:790:9 - use_build_context_synchronously
+   info - Don't use 'BuildContext's across async gaps - lib\admin\admin_dashboard_screen.dart:793:15 - use_build_context_synchronously
+warning - Unused import: 'package:flutter/material.dart' - lib\models\demo_item_model.dart:1:8 - unused_import
+   info - The constant name 'not_submitted' isn't a lowerCamelCase identifier - lib\models\user_model.dart:131:3 - constant_identifier_names
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\admin\admin_dashboard_screen.dart:292:30 - deprecated_member_use
+   info - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre - lib\screens\admin\admin_edit_listing_screen.dart:242:17 - deprecated_member_use
+   info - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre - lib\screens\admin\admin_edit_listing_screen.dart:269:17 - deprecated_member_use
+   info - Unnecessary override - lib\screens\admin\admin_listings_screen.dart:36:8 - unnecessary_overrides
+warning - The declaration '_createUserProfileBulletproof' isn't referenced - lib\screens\auth_wrapper_screen.dart:198:16 - unused_element
+warning - Unused import: 'package:intl/intl.dart' - lib\screens\home_tab_screen.dart:3:8 - unused_import
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\home_tab_screen.dart:95:55 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\home_tab_screen.dart:191:47 - deprecated_member_use
+   info - 'groupValue' is deprecated and shouldn't be used. Use a RadioGroup ancestor to manage group value instead. This feature was deprecated after v3.32.0-0.0.pre - lib\screens\identity_verification_screen.dart:291:21 - deprecated_member_use
+   info - 'onChanged' is deprecated and shouldn't be used. Use RadioGroup to handle value change instead. This feature was deprecated after v3.32.0-0.0.pre - lib\screens\identity_verification_screen.dart:292:21 - deprecated_member_use
+   info - 'groupValue' is deprecated and shouldn't be used. Use a RadioGroup ancestor to manage group value instead. This feature was deprecated after v3.32.0-0.0.pre - lib\screens\identity_verification_screen.dart:302:21 - deprecated_member_use
+   info - 'onChanged' is deprecated and shouldn't be used. Use RadioGroup to handle value change instead. This feature was deprecated after v3.32.0-0.0.pre - lib\screens\identity_verification_screen.dart:303:21 - deprecated_member_use
+   info - 'groupValue' is deprecated and shouldn't be used. Use a RadioGroup ancestor to manage group value instead. This feature was deprecated after v3.32.0-0.0.pre - lib\screens\identity_verification_screen.dart:315:21 - deprecated_member_use
+   info - 'onChanged' is deprecated and shouldn't be used. Use RadioGroup to handle value change instead. This feature was deprecated after v3.32.0-0.0.pre - lib\screens\identity_verification_screen.dart:316:21 - deprecated_member_use
+warning - Duplicate import - lib\screens\list_item_screen.dart:7:8 - duplicate_import
+warning - Unused import: 'identity_verification_screen.dart' - lib\screens\list_item_screen.dart:11:8 - unused_import
+warning - Unused import: '../models/user_model.dart' - lib\screens\login_screen.dart:3:8 - unused_import
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\login_screen.dart:220:57 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\reach_us_screen.dart:104:69 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\receive_rent_detail_screen.dart:111:41 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\receive_rent_detail_screen.dart:114:53 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\receive_rent_detail_screen.dart:126:43 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\receive_rent_detail_screen.dart:129:55 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\receive_rent_detail_screen.dart:159:53 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\receive_rent_detail_screen.dart:182:50 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\receive_rent_detail_screen.dart:261:59 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\receive_rent_detail_screen.dart:378:49 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\receive_rent_tab_screen.dart:126:62 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\receive_rent_tab_screen.dart:140:53 - deprecated_member_use
+warning - The declaration '_buildErrorState' isn't referenced - lib\screens\receive_rent_tab_screen.dart:246:10 - unused_element
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\splash_screen.dart:13:40 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\splash_screen.dart:30:41 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\support\reach_us_screen.dart:104:69 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\user_dashboard_screen.dart:153:62 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\user_dashboard_screen.dart:154:57 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\user_dashboard_screen.dart:181:33 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\user_dashboard_screen.dart:195:65 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\user_dashboard_screen.dart:271:37 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\widgets\glassmorphism_toggle.dart:21:29 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\widgets\glassmorphism_toggle.dart:24:31 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\widgets\glassmorphism_toggle.dart:28:33 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\widgets\glassmorphism_toggle.dart:76:59 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\widgets\glassmorphism_toggle.dart:82:54 - deprecated_member_use
+warning - The value of the local variable 'result' isn't used - lib\screens\widgets\marketplace_item_card.dart:20:15 - unused_local_variable
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\widgets\marketplace_item_card.dart:33:35 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\widgets\marketplace_item_card.dart:66:45 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\screens\widgets\marketplace_item_card.dart:85:51 - deprecated_member_use
+   info - Don't invoke 'print' in production code - lib\services\sample_data_service.dart:35:7 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\sample_data_service.dart:199:9 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\sample_data_service.dart:207:9 - avoid_print
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\theme\app_theme.dart:171:35 - deprecated_member_use
+

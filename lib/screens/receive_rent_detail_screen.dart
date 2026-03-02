@@ -1,22 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
-import '../models/listing_model.dart';
-import '../models/transaction_model.dart';
-import '../models/user_model.dart';
-import '../services/transaction_service.dart';
-import '../services/listing_service.dart';
-import '../services/listing_service.dart';
-import '../services/user_service.dart';
-import 'identity_verification_screen.dart';
+import '../models/demo_item_model.dart';
+import '../theme/app_theme.dart';
 
-/// Detail screen for receiving/renting an item
-/// BULLETPROOF: Uses FirebaseAuth.instance.currentUser directly
 class ReceiveRentDetailScreen extends StatefulWidget {
-  final ListingModel listing;
-
-  const ReceiveRentDetailScreen({super.key, required this.listing});
+  final DemoItem item;
+  const ReceiveRentDetailScreen({super.key, required this.item});
 
   @override
   State<ReceiveRentDetailScreen> createState() => _ReceiveRentDetailScreenState();
@@ -26,118 +15,23 @@ class _ReceiveRentDetailScreenState extends State<ReceiveRentDetailScreen> {
   DateTime? _selectedReturnDate;
   final DateFormat _dateFormat = DateFormat('MMM dd, yyyy');
   bool _isLoading = false;
+  
+  // Page controller for the image carousel
+  final PageController _pageController = PageController();
+  int _currentImageIndex = 0;
 
-  /// Calculate rental amount based on selected return date
   double? _calculateRentalAmount() {
-    if (widget.listing.type == ListingType.donation) return null;
+    if (!widget.item.isRental) return null;
     if (_selectedReturnDate == null) return null;
-    
     final days = _selectedReturnDate!.difference(DateTime.now()).inDays;
     if (days <= 0) return null;
-    
-    return widget.listing.rentalPrice * days;
+    return (widget.item.price ?? 0) * days;
   }
 
-  /// Handle receive/rent action - creates transaction in Firestore
   Future<void> _handleReceiveOrRent() async {
-    // BULLETPROOF: Get current user directly from Firebase Auth
-    final user = FirebaseAuth.instance.currentUser;
-    
-    if (user == null) {
-      debugPrint('[ERROR] [ReceiveRentDetailScreen] No authenticated user found');
+    if (widget.item.isRental && _selectedReturnDate == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('User not found. Please login again.'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    // Fetch full user model to check verification status
-    final userModel = await UserService.getUser(user.uid);
-    if (userModel == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not load your profile. Please try again.'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    // Enforce KYC check before allowing transactions
-    if (userModel.verificationStatus != VerificationStatus.approved) {
-      if (mounted) {
-        showDialog(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Identity Verification Required'),
-            content: const Text(
-                'To rent or receive items, you must complete your identity verification first.'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: () {
-                  Navigator.pop(context); // Close dialog
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Please go to Profile > Verification Status')),
-                  );
-                },
-                child: const Text('Go to Profile'),
-              ),
-            ],
-          ),
-        );
-      }
-      return;
-    }
-
-    // Fraud-prevention limit: each user can only have at most 2 active items
-    // across donations and rentals (e.g., 2 donations, 2 rentals, or 1+1).
-    try {
-      final activeTransactions =
-          await TransactionService.getActiveTransactionsForUser(user.uid);
-      // Only count transactions where the user is the receiver (items they've taken)
-      final activeAsReceiver = activeTransactions
-          .where((t) => t.receiverId == user.uid)
-          .toList();
-
-      if (activeAsReceiver.length >= 2) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Limit reached: You can only have 2 active items at a time (any mix of donations/rentals).',
-              ),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-        return;
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Unable to check item limit: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-      return;
-    }
-
-    // For rentals, require return date
-    if (widget.listing.type == ListingType.rental && _selectedReturnDate == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select a return date'),
-          backgroundColor: Colors.red,
-        ),
+        const SnackBar(content: Text('Please select return date'), backgroundColor: Colors.red),
       );
       return;
     }
@@ -145,464 +39,356 @@ class _ReceiveRentDetailScreenState extends State<ReceiveRentDetailScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(
-          widget.listing.type == ListingType.donation
-              ? 'Receive Donation'
-              : 'Rent Item',
-        ),
+        title: Text(!widget.item.isRental ? 'Request Donation' : 'Confirm Rental'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Are you sure you want to ${widget.listing.type == ListingType.donation ? "receive" : "rent"} "${widget.listing.title}"?'),
-            if (widget.listing.type == ListingType.rental && _selectedReturnDate != null) ...[
+            Text('Confirm request for "${widget.item.title}"?'),
+            if (widget.item.isRental && _selectedReturnDate != null) ...[
               const SizedBox(height: 8),
               Text('Return date: ${_dateFormat.format(_selectedReturnDate!)}'),
               if (_calculateRentalAmount() != null) ...[
                 const SizedBox(height: 4),
-                Text(
-                  'Total amount: ₹${_calculateRentalAmount()!.toStringAsFixed(2)}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
+                Text('Total: ₹${_calculateRentalAmount()!.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold)),
               ],
             ],
           ],
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(widget.listing.type == ListingType.donation ? 'Receive' : 'Rent'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confirm')),
         ],
       ),
     );
 
     if (confirm == true) {
-      setState(() {
-        _isLoading = true;
-      });
+      setState(() => _isLoading = true);
 
-      try {
-        // Calculate duration in days
-        final duration = _selectedReturnDate != null
-            ? _selectedReturnDate!.difference(DateTime.now()).inDays
-            : 0;
+      // Simulate network request
+      await Future.delayed(const Duration(seconds: 1));
 
-        // Generate transaction ID using UUID format
-        final transactionId = 'trans_${DateTime.now().millisecondsSinceEpoch}_${user.uid.substring(0, 8)}';
-        
-        // Create transaction in Firestore
-        final transaction = TransactionModel(
-          transactionId: transactionId,
-          listingId: widget.listing.itemId,
-          ownerId: widget.listing.ownerId,
-          receiverId: user.uid,
-          type: widget.listing.type == ListingType.donation
-              ? TransactionType.donation
-              : TransactionType.rental,
-          amount: _calculateRentalAmount() ?? 0.0,
-          duration: duration,
-          startDate: DateTime.now(),
-          endDate: _selectedReturnDate,
-          status: TransactionStatus.active,
-          createdAt: DateTime.now(),
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Success! Item added to Cart/Requests.'), backgroundColor: Colors.green),
         );
-
-        // Create transaction in Firestore
-        await TransactionService.createTransaction(transaction);
-        
-        // Update listing status to rented/donated
-        final newStatus = widget.listing.type == ListingType.donation
-            ? ListingStatus.donated
-            : ListingStatus.rented;
-        await ListingService.updateListingStatus(widget.listing.itemId, newStatus);
-
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-          });
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                widget.listing.type == ListingType.donation
-                    ? 'Donation received successfully!'
-                    : 'Item rented successfully!',
-              ),
-              backgroundColor: Colors.green,
-            ),
-          );
-          Navigator.pop(context, true);
-        }
-      } catch (e) {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Error: $e'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
+        Navigator.pop(context, true);
       }
     }
   }
 
-  /// Select return date (for rentals)
   Future<void> _selectReturnDate() async {
     final now = DateTime.now();
-    final firstDate = now.add(const Duration(days: 1));
-    final lastDate = now.add(const Duration(days: 365));
-
     final picked = await showDatePicker(
       context: context,
-      initialDate: firstDate,
-      firstDate: firstDate,
-      lastDate: lastDate,
-      helpText: 'Select Return Date',
+      initialDate: now.add(const Duration(days: 1)),
+      firstDate: now.add(const Duration(days: 1)),
+      lastDate: now.add(const Duration(days: 365)),
     );
-
-    if (picked != null) {
-      setState(() {
-        _selectedReturnDate = picked;
-      });
-    }
-  }
-
-  /// Copy text to clipboard
-  void _copyToClipboard(String text, String label) {
-    Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$label copied to clipboard')),
-    );
+    if (picked != null) setState(() => _selectedReturnDate = picked);
   }
 
   @override
   Widget build(BuildContext context) {
-    final rentalAmount = _calculateRentalAmount();
-    final isFreeRental = widget.listing.type == ListingType.rental &&
-        widget.listing.rentalPrice == 0;
-
+    final isDonation = !widget.item.isRental;
+    final isFreeRental = widget.item.isRental && (widget.item.price == null || widget.item.price == 0);
+    
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Item Details'),
-      ),
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Header image/icon
-            Container(
-              height: 200,
-              decoration: BoxDecoration(
-                color: widget.listing.type == ListingType.donation
-                    ? Colors.green[100]
-                    : Colors.blue[100],
-              ),
-              child: Center(
-                child: Icon(
-                  widget.listing.type == ListingType.donation
-                      ? Icons.favorite
-                      : Icons.shopping_cart,
-                  size: 100,
-                  color: widget.listing.type == ListingType.donation
-                      ? Colors.green[700]
-                      : Colors.blue[700],
-                ),
-              ),
-            ),
-
-            // Status badge
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.green[50],
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Text(
-                      'Available',
-                      style: TextStyle(
-                        color: Colors.green,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+      backgroundColor: AppTheme.softWhite,
+      body: Stack(
+        children: [
+          CustomScrollView(
+            slivers: [
+              // Image Carousel & Floating App Bar
+              SliverAppBar(
+                expandedHeight: 400.0,
+                pinned: true,
+                backgroundColor: AppTheme.softWhite,
+                leading: Container(
+                  margin: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.9),
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 8),
+                    ],
                   ),
-                  const Spacer(),
+                  child: IconButton(
+                    icon: const Icon(Icons.arrow_back, color: Colors.black87),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ),
+                actions: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    margin: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: widget.listing.type == ListingType.donation
-                          ? Colors.green[50]
-                          : Colors.blue[50],
-                      borderRadius: BorderRadius.circular(20),
+                      color: Colors.white.withOpacity(0.9),
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 8),
+                      ],
                     ),
-                    child: Text(
-                      widget.listing.type == ListingType.donation
-                          ? 'Donation'
-                          : 'Rental',
-                      style: TextStyle(
-                        color: widget.listing.type == ListingType.donation
-                            ? Colors.green[900]
-                            : Colors.blue[900],
-                        fontWeight: FontWeight.bold,
-                      ),
+                    child: IconButton(
+                      icon: const Icon(Icons.ios_share_rounded, color: Colors.black87),
+                      onPressed: () {},
                     ),
                   ),
                 ],
-              ),
-            ),
-
-            // Title and category
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.listing.title,
-                    style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
+                flexibleSpace: FlexibleSpaceBar(
+                  background: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      Icon(Icons.category, size: 16, color: Colors.grey[600]),
-                      const SizedBox(width: 4),
-                      Text(
-                        widget.listing.category.toString().split('.').last[0].toUpperCase() +
-                            widget.listing.category.toString().split('.').last.substring(1),
-                        style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+                      // Carousel of identical image since it's demo
+                      PageView.builder(
+                        controller: _pageController,
+                        onPageChanged: (idx) => setState(() => _currentImageIndex = idx),
+                        itemCount: 3,
+                        itemBuilder: (context, index) {
+                          return Image.network(
+                            widget.item.imageUrl,
+                            fit: BoxFit.cover,
+                          );
+                        },
+                      ),
+                      // Gradient overlay to make back button visible
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Colors.black.withOpacity(0.4), Colors.transparent, Colors.transparent],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                            ),
+                          ),
+                        ),
+                      ),
+                      // Carousel Indicator
+                      Positioned(
+                        bottom: 20,
+                        left: 0,
+                        right: 0,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: List.generate(3, (index) {
+                            return AnimatedContainer(
+                              duration: const Duration(milliseconds: 300),
+                              margin: const EdgeInsets.symmetric(horizontal: 4),
+                              height: 8,
+                              width: _currentImageIndex == index ? 24 : 8,
+                              decoration: BoxDecoration(
+                                color: _currentImageIndex == index 
+                                  ? AppTheme.pureWhite 
+                                  : Colors.white.withOpacity(0.5),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            );
+                          }),
+                        ),
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
-            ),
 
-            // Price (for rentals)
-            if (widget.listing.type == ListingType.rental)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Card(
-                  color: Colors.blue[50],
-                  child: Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Column(
-                      children: [
-                        Row(
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 120), // padded bottom
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Header Row
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              widget.item.title,
+                              style: const TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.black87,
+                                height: 1.2,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: isDonation ? AppTheme.emeraldPrimary : Colors.blue.shade600,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              isDonation ? 'FREE' : '₹${widget.item.price?.toStringAsFixed(0)}/day',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      
+                      // Meta Info (Local & Category)
+                      Row(
+                        children: [
+                          Icon(Icons.location_on_rounded, size: 16, color: Colors.grey.shade500),
+                          const SizedBox(width: 4),
+                          Text(widget.item.location, style: TextStyle(color: Colors.grey.shade600, fontSize: 14)),
+                          const SizedBox(width: 16),
+                          Icon(Icons.category_rounded, size: 16, color: Colors.grey.shade500),
+                          const SizedBox(width: 4),
+                          Text(
+                            widget.item.category.name.toUpperCase(),
+                            style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+                          ),
+                        ],
+                      ),
+                      
+                      const SizedBox(height: 32),
+                      
+                      // Owner Info Card (Airbnb Style)
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10, offset: const Offset(0, 4)),
+                          ],
+                        ),
+                        child: Row(
                           children: [
-                            Icon(Icons.currency_rupee, color: Colors.blue[900], size: 32),
-                            const SizedBox(width: 12),
+                            CircleAvatar(
+                              radius: 28,
+                              backgroundImage: NetworkImage(widget.item.ownerAvatarUrl),
+                            ),
+                            const SizedBox(width: 16),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    isFreeRental ? 'Free Rental' : 'Rental Price',
-                                    style: TextStyle(
-                                      color: Colors.blue[700],
-                                      fontSize: 14,
-                                    ),
+                                    'Hosted by ${widget.item.ownerName.split(' ').first}',
+                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                                   ),
-                                  Text(
-                                    isFreeRental
-                                        ? 'No charge'
-                                        : '₹${widget.listing.rentalPrice.toStringAsFixed(2)} per day',
-                                    style: TextStyle(
-                                      color: Colors.blue[900],
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.bold,
-                                    ),
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.star_rounded, size: 16, color: Colors.amber),
+                                      const SizedBox(width: 4),
+                                      Text('4.8 ★', style: TextStyle(color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
+                                      const SizedBox(width: 12),
+                                      Icon(Icons.verified_rounded, size: 16, color: AppTheme.emeraldPrimary),
+                                    ],
                                   ),
                                 ],
                               ),
                             ),
                           ],
-                        ),
-                        if (!isFreeRental) ...[
-                          const SizedBox(height: 16),
-                          const Divider(),
-                          const SizedBox(height: 16),
-                          OutlinedButton.icon(
-                            onPressed: _selectReturnDate,
-                            icon: const Icon(Icons.calendar_today),
-                            label: Text(
-                              _selectedReturnDate == null
-                                  ? 'Select Return Date'
-                                  : 'Return: ${_dateFormat.format(_selectedReturnDate!)}',
-                            ),
-                          ),
-                          if (_selectedReturnDate != null && rentalAmount != null) ...[
-                            const SizedBox(height: 12),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  const Text(
-                                    'Total Amount:',
-                                    style: TextStyle(fontSize: 16),
-                                  ),
-                                  Text(
-                                    '₹${rentalAmount.toStringAsFixed(2)}',
-                                    style: const TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.green,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-            // Description
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Description',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    widget.listing.description,
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: Colors.grey[700],
-                      height: 1.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Owner information (fetch from Firestore)
-            FutureBuilder<UserModel?>(
-              future: UserService.getUser(widget.listing.ownerId),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                
-                if (snapshot.hasError) {
-                  return const SizedBox.shrink(); // Hide on error
-                }
-                
-                if (snapshot.hasData && snapshot.data != null) {
-                  final owner = snapshot.data!;
-                  return Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Contact Information',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        if (owner.name != null)
-                          ListTile(
-                            leading: const Icon(Icons.person),
-                            title: const Text('Name'),
-                            subtitle: Text(owner.name!),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.copy),
-                              onPressed: () => _copyToClipboard(owner.name!, 'Name'),
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            tileColor: Colors.grey[100],
-                          ),
-                        if (owner.email != null || owner.phone != null)
-                          ListTile(
-                            leading: const Icon(Icons.contact_mail),
-                            title: const Text('Contact'),
-                            subtitle: Text(owner.email ?? owner.phone ?? ''),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.copy),
-                              onPressed: () => _copyToClipboard(
-                                owner.email ?? owner.phone ?? '',
-                                'Contact',
-                              ),
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            tileColor: Colors.grey[100],
-                          ),
-                      ],
-                    ),
-                  );
-                }
-                return const SizedBox.shrink();
-              },
-            ),
-
-            // Action button
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: ElevatedButton(
-                onPressed: _isLoading ? null : _handleReceiveOrRent,
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  backgroundColor: widget.listing.type == ListingType.donation
-                      ? Colors.green
-                      : Colors.blue,
-                ),
-                child: _isLoading
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(
-                        widget.listing.type == ListingType.donation
-                            ? 'Receive Donation'
-                            : (isFreeRental ? 'Rent for Free' : 'Rent Item'),
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
                         ),
                       ),
+                      
+                      const SizedBox(height: 32),
+                      const Divider(),
+                      const SizedBox(height: 32),
+                      
+                      // Section: Description
+                      const Text(
+                        'Description',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        widget.item.description,
+                        style: TextStyle(fontSize: 15, color: Colors.grey.shade700, height: 1.6),
+                      ),
+                      
+                      // Rental Logic (Dates)
+                      if (!isDonation && !isFreeRental) ...[
+                        const SizedBox(height: 32),
+                        const Divider(),
+                        const SizedBox(height: 32),
+                        const Text(
+                          'Rental Period',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: Colors.grey.shade200),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    _selectedReturnDate == null ? 'Select Return Date' : _dateFormat.format(_selectedReturnDate!),
+                                    style: TextStyle(fontSize: 16, color: _selectedReturnDate == null ? Colors.grey : Colors.black87),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: _selectReturnDate,
+                                    icon: const Icon(Icons.calendar_month, color: AppTheme.emeraldPrimary),
+                                    label: const Text('Change', style: TextStyle(color: AppTheme.emeraldPrimary)),
+                                  ),
+                                ],
+                              ),
+                              if (_selectedReturnDate != null && _calculateRentalAmount() != null) ...[
+                                const Divider(height: 32),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    const Text('Estimated Total', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                                    Text(
+                                      '₹${_calculateRentalAmount()!.toStringAsFixed(2)}',
+                                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.emeraldDark),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          // Sticky Bottom Action Bar
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, -4)),
+                ],
+              ),
+              child: SafeArea(
+                child: ElevatedButton(
+                  onPressed: _isLoading ? null : _handleReceiveOrRent,
+                  child: _isLoading
+                      ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                      : Text(isDonation ? 'Request Donation' : 'Rent Now'),
+                ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
